@@ -25,6 +25,10 @@ Godot 4 (GDScript) 기반의 **홀로라이브 3기생 3×3 택티컬 덱빌딩 
   godot_console --headless --path . --script res://tests/headless_verify.gd
   ```
 
+## 기획서 및 5단계 설계 로드맵
+
+전체 전투 규칙과 1~5단계 개발 로드맵은 [docs/DESIGN_ROADMAP.md](docs/DESIGN_ROADMAP.md)에서 확인할 수 있습니다.
+
 ## 스프라이트 / 초상화 교체
 
 `assets/sprites/` 또는 `assets/portraits/`에 아래 파일명으로 PNG를 넣으면 자동으로 반영됩니다.
