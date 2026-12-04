@@ -26,16 +26,20 @@
 
 ---
 
-## 2. 프레임 모션(애니메이션) 준비 규격
+## 2. 프레임 모션(2D) & 3D 모델링(`.glb`) 자동 로더 규격
 
-추후 `StageUnitNode` (`scripts/ui/stage_arena.gd`)에 대기/공격/피격 애니메이션 재생기를 붙일 예정입니다. 아래 형식으로 스프라이트시트를 뽑아두면 바로 연결할 수 있습니다.
+`StageUnitNode` (`scripts/ui/stage_unit_node.gd`)는 **2D 다중 포즈 모션**과 **3D `.glb` 모델링**을 모두 자동 인식합니다.
 
-- **배치**: 가로 1줄 스트립 스프라이트시트 (모든 프레임 동일한 셀 크기, 예: 64×64 × 4프레임 = 256×64)
-- **권장 파일명 예시** (`assets/sprites/anim/` 예정):
-  - `<캐릭id>_idle.png` — 대기 호흡 (4프레임)
-  - `<캐릭id>_attack.png` — 공격/스킬 시전 (4~6프레임)
-  - `<캐릭id>_hit.png` — 피격 리액션 (2프레임)
-  - *(선택)* Aseprite `.png` + `.json` 메타데이터 동시 출력 시 프레임별 지속시간(ms)도 그대로 반영 가능
+### A. 2D 프레임 모션 (`assets/sprites/anim/`)
+아래 파일명으로 투명 PNG를 넣으면 대기/공격/피격/스킬 시 자동으로 포즈가 전환됩니다 (없으면 기본 이미지로 발 고정 숨쉬기·웅크림·돌진·피격 반동 애니메이션 작동).
+- `assets/sprites/anim/<캐릭id>_idle2.png` — 대기 호흡 2프레임
+- `assets/sprites/anim/<캐릭id>_attack.png` — 공격 타격 포즈
+- `assets/sprites/anim/<캐릭id>_hit.png` — 피격 리액션 포즈
+- `assets/sprites/anim/<캐릭id>_skill.png` — 스킬/승리 시전 포즈
+
+### B. 3D 모델링 자동 전환 (`assets/models/`)
+- `assets/models/refs/pekora_apose_3d_ref.png` 같은 **정면 A-포즈 시트**를 Meshy / Tripo3D 등에 넣어 리깅된 `.glb` 파일을 추출한 뒤,
+- `assets/models/<캐릭id>.glb` (예: `assets/models/pekora.glb`) 경로에 넣으면 코드 수정 없이 **투명 SubViewport + 3점 스튜디오 조명 + AABB 자동 크기 맞춤 + `AnimationPlayer`(`idle`/`attack`/`hit`) 자동 재생**으로 즉시 3D 캐릭터가 무대에 등장합니다.
 
 ---
 
