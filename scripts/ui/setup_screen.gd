@@ -134,7 +134,7 @@ func _make_hero_card(member: MemberData) -> PanelContainer:
 
 	var spr := TextureRect.new()
 	spr.custom_minimum_size = Vector2(212, 214)
-	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -229,7 +229,7 @@ func _refresh_selection() -> void:
 
 		var spr := TextureRect.new()
 		spr.custom_minimum_size = Vector2(104, 110)
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		spr.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -62,12 +62,11 @@ func _process(delta: float) -> void:
 	if _sprite_rect == null or _action_busy:
 		return
 
-	# Grounded feet-planted breathing (squash & stretch + gentle stance sway — NOT stiff floating!)
+	# Subtle grounded feet-planted breathing (keeps faces crisp without warping!)
 	var breath := sin(bob_phase)
-	var sway := sin(bob_phase * 0.5)
 	_sprite_rect.position = _base_sprite_pos
-	_sprite_rect.scale = Vector2(1.0 - breath * 0.022, 1.0 + breath * 0.032)
-	_sprite_rect.rotation = sway * 0.018
+	_sprite_rect.scale = Vector2(1.0 - breath * 0.010, 1.0 + breath * 0.016)
+	_sprite_rect.rotation = 0.0
 
 	# Optional 2-frame idle breathing texture swap if <id>_idle2.png exists!
 	if _tex_idle2 != null and _tex_idle != null:
@@ -82,7 +81,7 @@ func _build_ui() -> void:
 	add_child(_shadow_node)
 
 	_sprite_rect = TextureRect.new()
-	_sprite_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_sprite_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sprite_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_sprite_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_sprite_rect.size = Vector2(210, 206)

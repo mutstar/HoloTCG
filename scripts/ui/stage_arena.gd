@@ -371,7 +371,7 @@ class _PaimonSupporterNode extends Control:
 
 	func _ready() -> void:
 		_sprite = TextureRect.new()
-		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		_sprite.size = Vector2(118, 122)

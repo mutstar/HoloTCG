@@ -61,7 +61,7 @@ func _build_ui() -> void:
 
 	_hero_icon = TextureRect.new()
 	_hero_icon.custom_minimum_size = Vector2(40, 44)
-	_hero_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hero_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_hero_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_hero_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hb.add_child(_hero_icon)
@@ -955,7 +955,7 @@ class _TowerHeroMarker extends Control:
 
 	func _ready() -> void:
 		_sup_spr = TextureRect.new()
-		_sup_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_sup_spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_sup_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_sup_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		_sup_spr.size = Vector2(54, 56)
@@ -964,7 +964,7 @@ class _TowerHeroMarker extends Control:
 		add_child(_sup_spr)
 
 		_hero_spr = TextureRect.new()
-		_hero_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_hero_spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_hero_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_hero_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		_hero_spr.size = Vector2(88, 94)
