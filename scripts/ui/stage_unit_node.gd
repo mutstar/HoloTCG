@@ -24,7 +24,7 @@ var _status_label: Label
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	size = Vector2(180, 220)
+	size = Vector2(180, 224)
 
 
 func _ready() -> void:
@@ -36,36 +36,29 @@ func _process(delta: float) -> void:
 		return
 	bob_phase += delta * 3.2
 	var bob_y := sin(bob_phase) * 2.6
-	_sprite_rect.position.y = _get_sprite_base_y() + bob_y
-
-
-func _get_sprite_base_y() -> float:
-	return 146.0 - _sprite_rect.size.y
+	_sprite_rect.position.y = (146.0 - _sprite_rect.size.y) + bob_y
 
 
 func _build_ui() -> void:
-	# Soft floor shadow oval
 	_shadow_node = _FloorShadow.new()
 	_shadow_node.position = Vector2(45, 134)
 	_shadow_node.size = Vector2(90, 22)
 	_shadow_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shadow_node)
 
-	# Crisp pixel-art character sprite
 	_sprite_rect = TextureRect.new()
 	_sprite_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_sprite_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_sprite_rect.size = Vector2(144, 148)
-	_sprite_rect.position = Vector2(18, -2)
+	_sprite_rect.size = Vector2(146, 148)
+	_sprite_rect.position = Vector2(17, -2)
 	_sprite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_sprite_rect)
 
-	# Enemy intent pill floating above sprite head
 	_intent_panel = PanelContainer.new()
 	_intent_panel.visible = false
-	_intent_panel.position = Vector2(16, -24)
-	_intent_panel.custom_minimum_size = Vector2(148, 22)
+	_intent_panel.position = Vector2(14, -24)
+	_intent_panel.custom_minimum_size = Vector2(152, 22)
 	_intent_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intent_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.24, 0.06, 0.12, 0.94), Color(1.0, 0.36, 0.48, 0.95), 2, 4, 6, 2))
 	add_child(_intent_panel)
@@ -77,10 +70,9 @@ func _build_ui() -> void:
 	_intent_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intent_panel.add_child(_intent_label)
 
-	# Compact HUD directly beneath boots (matching Concept 2!)
 	_hud_box = VBoxContainer.new()
-	_hud_box.position = Vector2(18, 146)
-	_hud_box.size = Vector2(144, 70)
+	_hud_box.position = Vector2(16, 146)
+	_hud_box.size = Vector2(148, 72)
 	_hud_box.add_theme_constant_override("separation", 2)
 	_hud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hud_box)
@@ -92,23 +84,22 @@ func _build_ui() -> void:
 
 	_name_label = Label.new()
 	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_label.add_theme_font_size_override("font_size", 12)
+	_name_label.add_theme_font_size_override("font_size", 13)
 	_name_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.05))
 	_name_label.add_theme_constant_override("outline_size", 4)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_row.add_child(_name_label)
 
 	_block_label = Label.new()
-	_block_label.add_theme_font_size_override("font_size", 11)
+	_block_label.add_theme_font_size_override("font_size", 12)
 	_block_label.add_theme_color_override("font_color", Color(0.42, 0.92, 1.0))
 	_block_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.05))
 	_block_label.add_theme_constant_override("outline_size", 4)
 	_block_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_row.add_child(_block_label)
 
-	# HP bar
 	var hp_wrap := Control.new()
-	hp_wrap.custom_minimum_size = Vector2(144, 13)
+	hp_wrap.custom_minimum_size = Vector2(148, 14)
 	hp_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_box.add_child(hp_wrap)
 
@@ -128,7 +119,6 @@ func _build_ui() -> void:
 	_hp_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hp_wrap.add_child(_hp_text)
 
-	# Darkest Dungeon 10-pip Stress Bar (allies)
 	_stress_row = HBoxContainer.new()
 	_stress_row.add_theme_constant_override("separation", 2)
 	_stress_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -137,7 +127,7 @@ func _build_ui() -> void:
 	_stress_pips.clear()
 	for _i in range(10):
 		var pip := ColorRect.new()
-		pip.custom_minimum_size = Vector2(0, 6)
+		pip.custom_minimum_size = Vector2(0, 7)
 		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pip.color = Color(0.14, 0.12, 0.20)
 		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -153,7 +143,7 @@ func _build_ui() -> void:
 	_stress_row.add_child(_stress_text)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 10)
+	_status_label.add_theme_font_size_override("font_size", 11)
 	_status_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.55))
 	_status_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.05))
 	_status_label.add_theme_constant_override("outline_size", 3)
@@ -174,27 +164,26 @@ func setup_unit(p_unit: UnitState, phase_offset: float = 0.0) -> void:
 		if tex is Texture2D:
 			_sprite_rect.texture = tex
 
-	# Size tuning per unit type (clean spacing between rows!)
-	var sprite_h := 124.0
-	var sprite_w := 128.0
+	# Main hero stands proud and tall on the open 3x3 stage!
+	var sprite_h := 148.0
+	var sprite_w := 148.0
 	if unit.side == GameTypes.Side.ENEMY and unit.enemy_data != null:
 		if unit.enemy_data.is_boss:
-			sprite_h = 158.0
-			sprite_w = 158.0
+			sprite_h = 166.0
+			sprite_w = 166.0
 		elif unit.enemy_data.id == "fanbot":
-			sprite_h = 100.0
-			sprite_w = 114.0
+			sprite_h = 104.0
+			sprite_w = 118.0
 		elif unit.enemy_data.id == "drone" or unit.enemy_data.id == "shadow":
-			sprite_h = 112.0
-			sprite_w = 136.0
+			sprite_h = 116.0
+			sprite_w = 140.0
 		else:
-			sprite_h = 134.0
-			sprite_w = 138.0
+			sprite_h = 136.0
+			sprite_w = 140.0
 	_sprite_rect.size = Vector2(sprite_w, sprite_h)
-	_sprite_rect.position = Vector2((size.x - sprite_w) * 0.5, 144.0 - sprite_h)
+	_sprite_rect.position = Vector2((size.x - sprite_w) * 0.5, 146.0 - sprite_h)
 	_intent_panel.position.y = _sprite_rect.position.y - 24.0
 
-	# HP bar colors (green for allies like Concept 2, crimson for enemies)
 	var fill_col := Color(0.24, 0.86, 0.42) if unit.side == GameTypes.Side.ALLY else Color(0.90, 0.22, 0.28)
 	_hp_bar.add_theme_stylebox_override("background", UITheme.make_box(Color(0.08, 0.06, 0.12, 0.95), Color(0.02, 0.02, 0.04), 2, 2, 0, 0))
 	_hp_bar.add_theme_stylebox_override("fill", UITheme.make_box(fill_col, Color.TRANSPARENT, 0, 2, 0, 0))
@@ -249,12 +238,8 @@ func refresh() -> void:
 			tags.append("★" + unit.resolve_label)
 		elif unit.resolve_state == GameTypes.ResolveState.AFFLICTED:
 			tags.append("✖" + unit.resolve_label)
-		if unit.actions_this_turn > 0:
-			tags.append("행동×%d" % unit.actions_this_turn)
-		if unit.guarding_behind:
-			tags.append("가드")
 		if unit.counter_dmg > 0:
-			tags.append("반격")
+			tags.append("반격%d" % unit.counter_dmg)
 		if unit.evade > 0:
 			tags.append("회피%d" % unit.evade)
 		if unit.atk_buff > 0:

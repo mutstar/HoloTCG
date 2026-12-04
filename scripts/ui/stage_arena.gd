@@ -4,24 +4,24 @@ extends Control
 signal cell_clicked(side: int, grid_pos: Vector2i)
 signal cell_hovered(side: int, grid_pos: Vector2i, entered: bool)
 
-# Perspective 3x3 layout bounds inside 1600x618 StageArena
 const ROW_BOUNDS := [
-	Vector2(210.0, 326.0),  # Row 0 (Back/Top)
-	Vector2(334.0, 458.0),  # Row 1 (Mid)
-	Vector2(466.0, 598.0),  # Row 2 (Front/Bottom)
+	Vector2(210.0, 326.0),
+	Vector2(334.0, 458.0),
+	Vector2(466.0, 598.0),
 ]
 const GAP_X := 10.0
 
 var _backdrop: TextureRect
 var _floor_canvas: _FloorCanvas
 var _units_layer: Control
+var _supporters_layer: Control
 var _beam_overlay: _SpotlightBeamLayer
 var _popup_layer: Control
 
-# Cached tile polygons: key = "side_col_row" -> { quad: PackedVector2Array, foot: Vector2, center: Vector2 }
 var tile_geom: Dictionary = {}
-var tile_states: Dictionary = {}  # key -> { side, pos, tile_type, danger, selected, valid, aoe, heal_aoe, hovered }
-var unit_nodes: Dictionary = {}   # uid -> StageUnitNode
+var tile_states: Dictionary = {}
+var unit_nodes: Dictionary = {}
+var supporter_nodes: Dictionary = {}   # member_id -> _PaimonSupporterNode
 
 var _hovered_key: String = ""
 var _hovered_side: int = -1
@@ -69,6 +69,11 @@ func _build_layers() -> void:
 	_units_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_units_layer)
 
+	_supporters_layer = Control.new()
+	_supporters_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_supporters_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_supporters_layer)
+
 	_beam_overlay = _SpotlightBeamLayer.new()
 	_beam_overlay.arena = self
 	_beam_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,7 +98,6 @@ func _compute_geometry() -> void:
 			var t_top: float = (y_top - y_min) / (y_max - y_min)
 			var t_bot: float = (y_bot - y_min) / (y_max - y_min)
 
-			# Perspective horizontal span widens slightly toward bottom/front
 			var ally_outer_top: float = lerpf(150.0, 74.0, t_top)
 			var ally_outer_bot: float = lerpf(150.0, 74.0, t_bot)
 			var ally_inner: float = 762.0
@@ -135,7 +139,6 @@ func _compute_geometry() -> void:
 					"quad": quad,
 					"center": center,
 					"foot": foot,
-					"top_mid": (quad[0] + quad[1]) * 0.5,
 					"width": absf(x_br - x_bl),
 				}
 				if not tile_states.has(key):
@@ -167,7 +170,6 @@ func sync_from_engine(engine: BattleEngine, animate_moves: bool = true) -> void:
 				st["danger"] = (side == GameTypes.Side.ALLY and telegraphed.has(pos))
 				st["occupied"] = (engine.grid.get_unit_at(side, pos) != null)
 
-	# Sync unit nodes
 	var active_uids: Dictionary = {}
 	var all_units: Array = []
 	for a in engine.grid.allies:
@@ -175,7 +177,6 @@ func sync_from_engine(engine: BattleEngine, animate_moves: bool = true) -> void:
 	for e in engine.grid.enemies:
 		all_units.append(e)
 
-	# Sort by row so front-row units render in front of back-row units!
 	all_units.sort_custom(func(a: UnitState, b: UnitState) -> bool:
 		return a.grid_pos.y < b.grid_pos.y
 	)
@@ -199,15 +200,58 @@ func sync_from_engine(engine: BattleEngine, animate_moves: bool = true) -> void:
 		node.z_index = 10 + unit.grid_pos.y * 5
 		idx += 1
 
-	# Remove old wave enemy nodes
 	for uid in unit_nodes.keys():
 		if not active_uids.has(uid):
 			var old_n: StageUnitNode = unit_nodes[uid]
 			old_n.queue_free()
 			unit_nodes.erase(uid)
 
+	# Sync floating Paimon supporters hovering behind/above the Main Hero!
+	_sync_paimon_supporters(engine, animate_moves)
+
 	_floor_canvas.queue_redraw()
 	_beam_overlay.queue_redraw()
+
+
+func _sync_paimon_supporters(engine: BattleEngine, animate_moves: bool) -> void:
+	if engine.hero == null:
+		return
+	var active_sids: Dictionary = {}
+	var hero_key := _cell_key(GameTypes.Side.ALLY, engine.hero.grid_pos)
+	var hero_foot: Vector2 = tile_geom[hero_key]["foot"] if tile_geom.has(hero_key) else Vector2(400, 380)
+
+	# Hover offsets flanking upper-left & upper-right behind hero's shoulders (clean twin Paimon fairies!)
+	var offsets := [
+		Vector2(-132.0, -188.0),
+		Vector2(44.0, -214.0),
+	]
+
+	for i in range(engine.supporters.size()):
+		var sup: MemberData = engine.supporters[i]
+		active_sids[sup.id] = true
+		var snode: _PaimonSupporterNode
+		if supporter_nodes.has(sup.id):
+			snode = supporter_nodes[sup.id]
+		else:
+			snode = _PaimonSupporterNode.new()
+			_supporters_layer.add_child(snode)
+			snode.setup_supporter(sup, float(i) * 1.9)
+			supporter_nodes[sup.id] = snode
+
+		var off: Vector2 = offsets[i % offsets.size()]
+		var target := Vector2(clampf(hero_foot.x + off.x, 28.0, 680.0), clampf(hero_foot.y + off.y, 44.0, 420.0))
+		snode.set_anchor_target(target, animate_moves)
+
+	for sid in supporter_nodes.keys():
+		if not active_sids.has(sid):
+			var old_s: _PaimonSupporterNode = supporter_nodes[sid]
+			old_s.queue_free()
+			supporter_nodes.erase(sid)
+
+
+func play_supporter_swoop(sup_id: String) -> void:
+	if supporter_nodes.has(sup_id):
+		supporter_nodes[sup_id].play_swoop()
 
 
 func clear_highlights() -> void:
@@ -270,7 +314,6 @@ func spawn_popup(side: int, pos: Vector2i, text: String, color: Color, offset_id
 
 
 func _hit_test(local_pos: Vector2) -> Dictionary:
-	# Check back-to-front or exact polygons (non-overlapping trapezoids)
 	for key in tile_geom.keys():
 		var quad: PackedVector2Array = tile_geom[key]["quad"]
 		if Geometry2D.is_point_in_polygon(local_pos, quad):
@@ -311,6 +354,80 @@ func _on_mouse_exited() -> void:
 		_hovered_side = -1
 		_hovered_pos = Vector2i(-1, -1)
 		_floor_canvas.queue_redraw()
+
+
+class _PaimonSupporterNode extends Control:
+	var supporter: MemberData = null
+	var anchor_pos: Vector2 = Vector2.ZERO
+	var phase: float = 0.0
+	var _sprite: TextureRect
+	var _tag: Label
+	var _swooping: bool = false
+
+	func _init() -> void:
+		size = Vector2(96, 108)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 35
+
+	func _ready() -> void:
+		_sprite = TextureRect.new()
+		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_sprite.size = Vector2(78, 82)
+		_sprite.position = Vector2(9, 4)
+		_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_sprite)
+
+		_tag = Label.new()
+		_tag.position = Vector2(0, 86)
+		_tag.size = Vector2(96, 20)
+		_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_tag.add_theme_font_size_override("font_size", 11)
+		_tag.add_theme_color_override("font_outline_color", Color(0.02, 0.01, 0.05))
+		_tag.add_theme_constant_override("outline_size", 4)
+		_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_tag)
+
+	func setup_supporter(p_sup: MemberData, p_phase: float) -> void:
+		supporter = p_sup
+		phase = p_phase
+		if ResourceLoader.exists(supporter.portrait_path):
+			_sprite.texture = ResourceLoader.load(supporter.portrait_path)
+		_tag.text = "★ " + supporter.short_name
+		_tag.add_theme_color_override("font_color", Color(1.0, 0.90, 0.42))
+		queue_redraw()
+
+	func set_anchor_target(pos: Vector2, animate: bool) -> void:
+		anchor_pos = pos
+		if animate:
+			var tw := create_tween()
+			tw.tween_property(self, "position", anchor_pos, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		else:
+			position = anchor_pos
+
+	func play_swoop() -> void:
+		_swooping = true
+		var tw := create_tween()
+		tw.tween_property(self, "position", anchor_pos + Vector2(210.0, 20.0), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "scale", Vector2(1.28, 1.28), 0.12)
+		tw.tween_property(self, "scale", Vector2.ONE, 0.16)
+		tw.tween_property(self, "position", anchor_pos, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_callback(func() -> void: _swooping = false)
+
+	func _process(delta: float) -> void:
+		phase += delta * 2.6
+		if not _swooping and _sprite != null:
+			_sprite.position.x = 9.0 + cos(phase * 0.7) * 5.0
+			_sprite.position.y = 4.0 + sin(phase * 1.4) * 7.5
+		queue_redraw()
+
+	func _draw() -> void:
+		# Soft golden fairy aura behind floating Paimon supporter!
+		var glow_pos := Vector2(48.0 + cos(phase * 0.7) * 5.0, 48.0 + sin(phase * 1.4) * 7.5)
+		var pulse := 0.5 + 0.5 * sin(phase * 2.0)
+		draw_circle(glow_pos, 34.0 + pulse * 4.0, Color(1.0, 0.86, 0.35, 0.16 + 0.06 * pulse))
+		draw_arc(glow_pos, 36.0 + pulse * 3.0, 0.0, TAU, 24, Color(1.0, 0.90, 0.45, 0.35), 1.5, true)
 
 
 class _FloorCanvas extends Control:
@@ -374,14 +491,12 @@ class _FloorCanvas extends Control:
 			var loop := PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]])
 			draw_polyline(loop, border, bw, false)
 
-			# Spotlight oval floor glow
 			if ttype == GameTypes.TileType.SPOTLIGHT:
 				draw_set_transform(center, 0.0, Vector2(1.0, 0.42))
 				draw_circle(Vector2.ZERO, float(geom["width"]) * 0.36, Color(1.0, 0.92, 0.45, 0.28 + 0.08 * pulse))
 				draw_circle(Vector2.ZERO, float(geom["width"]) * 0.22, Color(1.0, 0.98, 0.78, 0.38))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-			# Animated pixel fire tongues on HAZARD tiles
 			if ttype == GameTypes.TileType.HAZARD:
 				var f1 := sin(anim_time * 9.0 + center.x) * 4.0
 				var f2 := cos(anim_time * 11.0 + center.y) * 4.0
@@ -389,7 +504,6 @@ class _FloorCanvas extends Control:
 				_draw_pixel_flame(center + Vector2(18, 2 + f2 * 0.4), 0.85)
 				_draw_pixel_flame(center + Vector2(-2, 16 - f1 * 0.3), 0.75)
 
-			# Iconic big red pixel '!' warning on telegraphed empty danger tiles (just like Concept 2!)
 			if bool(st["danger"]) and not bool(st.get("occupied", false)):
 				var exc_col := Color(1.0, 0.28, 0.34, 0.78 + 0.22 * pulse)
 				draw_rect(Rect2(center.x - 5, center.y - 26, 10, 30), exc_col, true)
@@ -418,7 +532,6 @@ class _SpotlightBeamLayer extends Control:
 			var half_w := float(geom["width"]) * 0.34
 			var top_w := half_w * 0.52
 
-			# Outer magenta-gold volumetric spotlight beam from stage rafters!
 			var outer := PackedVector2Array([
 				Vector2(center.x - top_w, 0.0),
 				Vector2(center.x + top_w, 0.0),

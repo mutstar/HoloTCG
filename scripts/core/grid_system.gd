@@ -137,21 +137,8 @@ static func get_aoe_cells(center: Vector2i, shape: int) -> Array:
 				var p: Vector2i = center + o
 				if is_valid_cell(p):
 					cells.append(p)
-		GameTypes.AoeShape.ALL_3X3, GameTypes.AoeShape.RANDOM_5:
+		GameTypes.AoeShape.ALL_3X3, GameTypes.AoeShape.RANDOM_MULTI:
 			for c in range(GRID_SIZE):
 				for r in range(GRID_SIZE):
 					cells.append(Vector2i(c, r))
 	return cells
-
-
-func find_protector_for(victim: UnitState) -> UnitState:
-	if victim.side != GameTypes.Side.ALLY:
-		return null
-	# An ally standing directly in front (col - 1, same row) with guarding_behind protects victim!
-	var front_pos := Vector2i(victim.grid_pos.x - 1, victim.grid_pos.y)
-	if not is_valid_cell(front_pos):
-		return null
-	var protector := get_unit_at(GameTypes.Side.ALLY, front_pos)
-	if protector != null and protector.guarding_behind:
-		return protector
-	return null

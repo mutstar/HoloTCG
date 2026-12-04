@@ -1,9 +1,12 @@
+class_name BattleScreen
 extends Control
+
+signal battle_completed(won: bool, is_boss: bool)
+signal return_to_setup_requested()
 
 enum InputState {
 	IDLE,
 	FREE_STEP,
-	CARD_SELECTED,
 	TARGET_SELECT,
 	BUSY,
 }
@@ -12,17 +15,17 @@ var engine := BattleEngine.new()
 var input_state: int = InputState.IDLE
 
 var selected_card_idx: int = -1
-var selected_actor: UnitState = null
 var hovered_side: int = -1
 var hovered_pos: Vector2i = Vector2i(-1, -1)
-
 var card_views: Array = []
 
 # UI refs
 var _stage_arena: StageArena
 var _wave_title_label: Label
+var _gold_label: Label
 var _turn_label: Label
 var _step_label: Label
+var _relic_strip: HBoxContainer
 var _fast_btn: Button
 var _log_drawer: PanelContainer
 var _energy_label: Label
@@ -43,16 +46,24 @@ var _help_panel: Control
 
 
 func _ready() -> void:
-	theme = UITheme.build_korean_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_scene_ui()
-	engine.start_new_run()
-	_append_log("[color=#ff99dd]★ 1구역 [네온 라이브 스테이지] 원정 개시! (홀로라이브 3기생 4인)[/color]")
+
+
+func start_encounter(run_state: RunState, node_type: int, floor_num: int) -> void:
+	_modal_layer.visible = false
+	_log_box.clear()
+	selected_card_idx = -1
+	input_state = InputState.IDLE
+	var start_logs := engine.start_battle_from_run(run_state, node_type, floor_num)
+	_append_log("[color=#ff99dd]━━ %s 돌입! ━━[/color]" % engine.encounter_title)
+	for sl in start_logs:
+		_append_log("[color=#ffd166]%s[/color]" % String(sl))
 	_refresh_all(false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if input_state == InputState.BUSY:
+	if not visible or input_state == InputState.BUSY:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		_cancel_selection()
@@ -70,26 +81,22 @@ func _build_scene_ui() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
-	# 1. FULL-BLEED PERSPECTIVE 3x3 PIXEL STAGE ARENA (y: 48..668)
+	# 1. FULL-BLEED PERSPECTIVE 3x3 PIXEL STAGE ARENA
 	_stage_arena = StageArena.new()
 	_stage_arena.anchor_left = 0.0
 	_stage_arena.anchor_right = 1.0
-	_stage_arena.anchor_top = 0.0
-	_stage_arena.anchor_bottom = 0.0
-	_stage_arena.offset_left = 0.0
-	_stage_arena.offset_right = 0.0
 	_stage_arena.offset_top = 48.0
 	_stage_arena.offset_bottom = 668.0
 	_stage_arena.cell_clicked.connect(_on_cell_clicked)
 	_stage_arena.cell_hovered.connect(_on_cell_hovered)
 	add_child(_stage_arena)
 
-	# 2. SLIM TOP HUD BAR (height 48px)
+	# 2. TOP HUD BAR
 	var hud_panel := PanelContainer.new()
 	hud_panel.anchor_left = 0.0
 	hud_panel.anchor_right = 1.0
 	hud_panel.offset_bottom = 48.0
-	hud_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.06, 0.05, 0.11, 0.96), Color(0.32, 0.28, 0.52, 0.85), 2, 0, 16, 6))
+	hud_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.06, 0.05, 0.11, 0.96), Color(0.32, 0.28, 0.52, 0.85), 2, 0, 14, 6))
 	add_child(hud_panel)
 
 	var hud_row := HBoxContainer.new()
@@ -97,14 +104,22 @@ func _build_scene_ui() -> void:
 	hud_panel.add_child(hud_row)
 
 	_wave_title_label = Label.new()
-	_wave_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wave_title_label.add_theme_font_size_override("font_size", 17)
+	_wave_title_label.add_theme_font_size_override("font_size", 16)
 	_wave_title_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.52))
 	hud_row.add_child(_wave_title_label)
 
+	_relic_strip = HBoxContainer.new()
+	_relic_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_relic_strip.add_theme_constant_override("separation", 6)
+	hud_row.add_child(_relic_strip)
+
+	_gold_label = Label.new()
+	_gold_label.add_theme_font_size_override("font_size", 14)
+	_gold_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.34))
+	hud_row.add_child(_gold_label)
+
 	_turn_label = Label.new()
-	_turn_label.add_theme_font_size_override("font_size", 15)
-	_turn_label.add_theme_color_override("font_color", Color(0.96, 0.96, 1.0))
+	_turn_label.add_theme_font_size_override("font_size", 14)
 	hud_row.add_child(_turn_label)
 
 	_step_label = Label.new()
@@ -114,34 +129,28 @@ func _build_scene_ui() -> void:
 
 	var log_btn := Button.new()
 	log_btn.text = "전투 기록"
-	log_btn.custom_minimum_size = Vector2(88, 32)
+	log_btn.custom_minimum_size = Vector2(82, 32)
 	log_btn.pressed.connect(func() -> void: _log_drawer.visible = not _log_drawer.visible)
 	hud_row.add_child(log_btn)
 
 	_fast_btn = Button.new()
 	_fast_btn.text = "컷인: ON"
-	_fast_btn.custom_minimum_size = Vector2(88, 32)
+	_fast_btn.custom_minimum_size = Vector2(82, 32)
 	_fast_btn.pressed.connect(_on_toggle_fast_mode)
 	hud_row.add_child(_fast_btn)
 
 	var help_btn := Button.new()
 	help_btn.text = "규칙 (?)"
-	help_btn.custom_minimum_size = Vector2(80, 32)
+	help_btn.custom_minimum_size = Vector2(74, 32)
 	help_btn.pressed.connect(func() -> void: _help_panel.visible = not _help_panel.visible)
 	hud_row.add_child(help_btn)
 
-	var restart_btn := Button.new()
-	restart_btn.text = "다시 시작"
-	restart_btn.custom_minimum_size = Vector2(88, 32)
-	restart_btn.pressed.connect(_on_restart_run)
-	hud_row.add_child(restart_btn)
-
-	# 3. FLOATING TOP-CENTER LIVE ACTION PREVIEW BANNER (compact, never blocks stage!)
+	# 3. FLOATING TOP-CENTER ACTION PREVIEW
 	_preview_panel = PanelContainer.new()
 	_preview_panel.anchor_left = 0.5
 	_preview_panel.anchor_right = 0.5
-	_preview_panel.offset_left = -310.0
-	_preview_panel.offset_right = 310.0
+	_preview_panel.offset_left = -320.0
+	_preview_panel.offset_right = 320.0
 	_preview_panel.offset_top = 56.0
 	_preview_panel.offset_bottom = 148.0
 	_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -172,11 +181,11 @@ func _build_scene_ui() -> void:
 	_preview_warn = Label.new()
 	_preview_warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_preview_warn.add_theme_font_size_override("font_size", 12)
-	_preview_warn.add_theme_color_override("font_color", Color(1.0, 0.44, 0.54))
+	_preview_warn.add_theme_color_override("font_color", Color(0.96, 0.46, 0.98))
 	_preview_warn.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prev_vbox.add_child(_preview_warn)
 
-	# Collapsible Combat Log Drawer (top-right, closed by default so stage breathes!)
+	# Combat log drawer
 	_log_drawer = PanelContainer.new()
 	_log_drawer.anchor_left = 1.0
 	_log_drawer.anchor_right = 1.0
@@ -192,11 +201,9 @@ func _build_scene_ui() -> void:
 	var log_vbox := VBoxContainer.new()
 	log_vbox.add_theme_constant_override("separation", 4)
 	_log_drawer.add_child(log_vbox)
-
 	var log_hdr := Label.new()
 	log_hdr.text = "전투 기록 (Combat Log)"
 	log_hdr.add_theme_font_size_override("font_size", 12)
-	log_hdr.add_theme_color_override("font_color", Color(0.75, 0.78, 0.95))
 	log_vbox.add_child(log_hdr)
 
 	_log_box = RichTextLabel.new()
@@ -206,7 +213,7 @@ func _build_scene_ui() -> void:
 	_log_box.add_theme_font_size_override("normal_font_size", 12)
 	log_vbox.add_child(_log_box)
 
-	# 4. COMPACT ACTION PROMPT STRIP (y: 644..672)
+	# 4. ACTION PROMPT STRIP
 	var prompt_panel := PanelContainer.new()
 	prompt_panel.anchor_left = 0.0
 	prompt_panel.anchor_right = 1.0
@@ -219,25 +226,23 @@ func _build_scene_ui() -> void:
 	_prompt_label = Label.new()
 	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt_label.add_theme_font_size_override("font_size", 13)
-	_prompt_label.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
 	_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prompt_panel.add_child(_prompt_label)
 
-	# 5. BOTTOM PIXEL CARD DOCK (y: 674..900, height 226px)
+	# 5. BOTTOM PIXEL CARD DOCK
 	var dock_panel := PanelContainer.new()
 	dock_panel.anchor_left = 0.0
 	dock_panel.anchor_right = 1.0
-	dock_panel.anchor_top = 0.0
 	dock_panel.anchor_bottom = 1.0
 	dock_panel.offset_top = 674.0
-	dock_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.055, 0.05, 0.11, 0.98), Color(0.36, 0.34, 0.58, 0.92), 2, 0, 20, 10))
+	dock_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.055, 0.05, 0.11, 0.98), Color(0.36, 0.34, 0.58, 0.92), 2, 0, 20, 8))
 	add_child(dock_panel)
 
 	var dock_hbox := HBoxContainer.new()
 	dock_hbox.add_theme_constant_override("separation", 18)
 	dock_panel.add_child(dock_hbox)
 
-	# Left: Cyan Pixel Energy Crystal + Deck counts
+	# Energy & Deck counters
 	var left_col := VBoxContainer.new()
 	left_col.custom_minimum_size = Vector2(150, 0)
 	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -278,26 +283,27 @@ func _build_scene_ui() -> void:
 	_discard_label.add_theme_color_override("font_color", Color(0.86, 0.72, 0.96))
 	left_col.add_child(_discard_label)
 
-	# Center: Hand cards
+	# Hand cards
 	var hand_scroll := ScrollContainer.new()
 	hand_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hand_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	dock_hbox.add_child(hand_scroll)
+
+	var hand_margin := MarginContainer.new()
+	hand_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hand_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hand_margin.add_theme_constant_override("margin_top", 12)
+	hand_margin.add_theme_constant_override("margin_bottom", 4)
+	hand_scroll.add_child(hand_margin)
 
 	_hand_box = HBoxContainer.new()
 	_hand_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hand_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_hand_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_hand_box.add_theme_constant_override("separation", 12)
-	var hand_margin := MarginContainer.new()
-	hand_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hand_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hand_margin.add_theme_constant_override("margin_top", 12)
-	hand_margin.add_theme_constant_override("margin_bottom", 4)
 	hand_margin.add_child(_hand_box)
-	hand_scroll.add_child(hand_margin)
 
-	# Right: End Turn & Cancel
+	# End Turn & Cancel
 	var right_col := VBoxContainer.new()
 	right_col.custom_minimum_size = Vector2(160, 0)
 	right_col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -346,7 +352,7 @@ func _build_help_modal() -> void:
 	_help_panel.add_child(center)
 
 	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(720, 480)
+	box.custom_minimum_size = Vector2(740, 470)
 	box.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.09, 0.08, 0.16, 0.99), Color(1.0, 0.82, 0.35), 3, 12, 24, 20))
 	center.add_child(box)
 
@@ -355,7 +361,7 @@ func _build_help_modal() -> void:
 	box.add_child(vbox)
 
 	var h := Label.new()
-	h.text = "📖 HoloTCG (3×3 다키스트 덱빌딩) 플레이 가이드"
+	h.text = "📖 HoloTCG — 1인 메인 × 페이몬 서포터 전투 가이드"
 	h.add_theme_font_size_override("font_size", 22)
 	h.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42))
 	vbox.add_child(h)
@@ -365,16 +371,16 @@ func _build_help_modal() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_font_size_override("font_size", 15)
 	body.text = (
-		"1. 공통 커맨드 덱 × 멤버별 해석\n"
-		+ "   • 아래 손패에서 카드를 클릭한 뒤, 아군 3기생 멤버에게 마우스를 올려 보세요.\n"
-		+ "   • 같은 [평타/수비/특수행동]이라도 누구에게 사용하느냐에 따라 스킬과 공격 범위가 달라집니다.\n\n"
-		+ "2. 과로(몰아주기) & 스트레스 100 판정\n"
-		+ "   • 한 턴에 같은 멤버에게 카드를 몰아줄 수 있지만, 2장째(+15) · 3장째(+25) 과로 스트레스가 누적됩니다.\n"
-		+ "   • 스트레스 100 도달 시 [붕괴 (사고 카드 2장 혼입)] 또는 [영웅의 기상 (0코스트 각성 카드)]가 발동합니다.\n\n"
-		+ "3. 3×3 전술 & 무료 스텝\n"
-		+ "   • 빨간 '!' 예고 칸은 적이 다음 턴에 공격할 위치입니다. 카드를 선택하지 않은 상태에서 아군을 클릭하면\n"
-		+ "     턴당 1회 [무료 1칸 스텝/스왑]으로 위험 칸을 피하거나 스포트라이트(위력 +30%)로 이동할 수 있습니다.\n"
-		+ "   • 노엘의 [수비]는 바로 뒤 칸 아군을 대신 가드하며, 넉백으로 벽/적과 충돌하면 추가 6 피해를 입힙니다."
+		"1. 초고속 2클릭 카드 전투\n"
+		+ "   • 즉시 발동 카드(수비·버프·황금열쇠)는 클릭 한 번으로 바로 발동됩니다.\n"
+		+ "   • 공격/이동 카드는 클릭 후 적/아군 3×3 타일을 클릭하면 범위 하이라이트와 함께 발동됩니다.\n\n"
+		+ "2. 페이몬 서포터 & 황금열쇠 [★ 콜라보 찬스]\n"
+		+ "   • 편성한 3기생 서포터 2명이 공중에 둥둥 따라다니며, 황금열쇠 카드를 쓰면 무작위 난입해 필살 지원!\n\n"
+		+ "3. 과로 캐스팅 (Overwork Cast) & 스트레스 100 판정\n"
+		+ "   • 에너지가 부족해도 보라색 [⚡ 과로 +20] 카드를 클릭해 스트레스 +20을 대가로 강제 발동할 수 있습니다!\n"
+		+ "   • 스트레스 100 도달 시 [붕괴 (사고 카드 2장)] 또는 [영웅의 기상 (0코스트 초필살 각성 카드!)] 발동!\n\n"
+		+ "4. 3×3 전술 이동\n"
+		+ "   • 카드를 선택하지 않은 상태에서 내 캐릭터를 클릭하면 턴당 1회 [무료 1칸 스텝]으로 빨간 '!' 공격을 피하거나 스포트라이트(위력 +30%)에 올라탈 수 있습니다."
 	)
 	vbox.add_child(body)
 
@@ -387,14 +393,27 @@ func _build_help_modal() -> void:
 
 
 func _refresh_all(animate_moves: bool = true) -> void:
-	_wave_title_label.text = "1구역: 네온 라이브 스테이지   |   %s" % engine.wave_title
+	_wave_title_label.text = engine.encounter_title
+	_gold_label.text = "🪙 %dG" % (engine.run_state.gold if engine.run_state != null else 0)
 	_turn_label.text = "턴 %d" % engine.turn_number
-	_step_label.text = "무료 스텝: %d/1" % engine.free_steps_left
+	_step_label.text = "스텝: %d/1" % engine.free_steps_left
 	_step_label.add_theme_color_override("font_color", Color(0.45, 0.95, 1.0) if engine.free_steps_left > 0 else Color(0.45, 0.45, 0.56))
 
 	_energy_label.text = "%d / %d" % [engine.energy, engine.max_energy]
 	_deck_label.text = "뽑을 덱: %d장" % engine.draw_pile.size()
 	_discard_label.text = "버림더미: %d장" % engine.discard_pile.size()
+
+	# Relic mini icons in top HUD
+	for c in _relic_strip.get_children():
+		c.queue_free()
+	if engine.run_state != null:
+		for r in engine.run_state.relics:
+			var relic: RelicData = r
+			var rl := Label.new()
+			rl.text = "%s" % relic.icon_emoji
+			rl.tooltip_text = "%s: %s" % [relic.title, relic.description]
+			rl.add_theme_font_size_override("font_size", 16)
+			_relic_strip.add_child(rl)
 
 	_stage_arena.sync_from_engine(engine, animate_moves)
 	_refresh_hand()
@@ -412,8 +431,10 @@ func _refresh_hand() -> void:
 
 	for i in range(engine.hand.size()):
 		var c: CardData = engine.hand[i]
+		var can_pay := (c.cost <= engine.energy)
+		var overwork := (not can_pay and not engine.battle_over)
 		var cv := CardView.new()
-		cv.setup(i, c, c.cost <= engine.energy and not engine.battle_over, i == selected_card_idx)
+		cv.setup(i, c, can_pay, i == selected_card_idx, overwork)
 		cv.card_clicked.connect(_on_card_clicked)
 		cv.card_hovered.connect(_on_card_hovered)
 		_hand_box.add_child(cv)
@@ -422,10 +443,12 @@ func _refresh_hand() -> void:
 
 func _refresh_highlights_and_preview() -> void:
 	_stage_arena.clear_highlights()
+	if engine.hero == null:
+		return
 
 	match input_state:
 		InputState.IDLE:
-			_prompt_label.text = "카드를 선택해 3기생 멤버에게 할당하거나, 아군을 클릭해 [무료 1칸 스텝]으로 빨간 '!' 위험 칸을 피하세요."
+			_prompt_label.text = "카드를 클릭해 바로 사용하거나(에너지 0일 땐 ⚡과로 +20 강제 발동!), 캐릭터를 클릭해 [무료 1칸 스텝]하세요."
 			_preview_panel.visible = false
 			if hovered_side == GameTypes.Side.ENEMY:
 				var e := engine.grid.get_unit_at(GameTypes.Side.ENEMY, hovered_pos)
@@ -441,94 +464,65 @@ func _refresh_highlights_and_preview() -> void:
 							int(pat.get("stress", 0)),
 							GameTypes.get_aoe_name(int(pat.get("aoe_shape", 0))),
 						]
-						_preview_warn.text = "빨간 예고 타일을 스위치나 무료 스텝으로 벗어나면 회피할 수 있습니다!"
+						_preview_warn.text = "빨간 '!' 예고 타일을 무료 스텝이나 이동 카드로 벗어나면 회피!"
 
 		InputState.FREE_STEP:
-			_prompt_label.text = "[무료 1칸 스텝] %s이(가) 이동/자리 교대할 인접 칸을 클릭하세요. (우클릭 취소)" % selected_actor.short_name
-			_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, selected_actor.grid_pos, true, false, false)
+			_prompt_label.text = "[무료 1칸 스텝] 이동할 인접 아군 칸을 클릭하세요. (우클릭 취소)"
+			_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, engine.hero.grid_pos, true, false, false)
 			for col in range(3):
 				for row in range(3):
 					var pos := Vector2i(col, row)
-					if engine.can_free_step(selected_actor, pos):
+					if engine.can_free_step(pos):
 						_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, pos, false, true, false)
 			_preview_panel.visible = true
-			_preview_title.text = "%s — 무료 1칸 스텝" % selected_actor.display_name
-			_preview_body.text = "상하좌우 인접 칸으로 무료 이동 또는 아군과 자리 교대 (턴당 1회)"
+			_preview_title.text = "%s — 무료 1칸 스텝" % engine.hero.display_name
+			_preview_body.text = "상하좌우 인접 칸으로 무료 이동 (턴당 1회)"
 			_preview_warn.text = ""
 
-		InputState.CARD_SELECTED:
-			var card: CardData = engine.hand[selected_card_idx]
-			_prompt_label.text = "[%s] 카드를 사용할 아군 멤버를 클릭하세요! (마우스를 올리면 멤버별 해석 미리보기)" % card.title
-			for a in engine.grid.get_alive_units(GameTypes.Side.ALLY):
-				var p := engine.preview_card_for_member(card, a)
-				if p["can_play"]:
-					_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, a.grid_pos, false, true, false)
-
-			if hovered_side == GameTypes.Side.ALLY:
-				var actor := engine.grid.get_unit_at(GameTypes.Side.ALLY, hovered_pos)
-				if actor != null:
-					_show_member_preview(card, actor)
-					return
-			_preview_panel.visible = true
-			_preview_title.text = "[%s] (코스트 %d)" % [card.title, card.cost]
-			_preview_body.text = card.description
-			_preview_warn.text = "아군 3기생 멤버에게 마우스를 올려 해석 효과를 확인하세요."
-
 		InputState.TARGET_SELECT:
+			if selected_card_idx < 0 or selected_card_idx >= engine.hand.size():
+				return
 			var card: CardData = engine.hand[selected_card_idx]
-			var preview := engine.preview_card_for_member(card, selected_actor)
-			_show_member_preview(card, selected_actor)
-			var t_mode := int(preview["target_mode"])
-			var aoe := int(preview["aoe_shape"])
-			var is_heal_mode := (t_mode == GameTypes.TargetMode.ALLY_CELL or t_mode == GameTypes.TargetMode.ALLY_UNIT)
+			var prev := engine.preview_card(card)
+			_show_card_preview(card, prev)
 
-			_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, selected_actor.grid_pos, true, false, false)
+			_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, engine.hero.grid_pos, true, false, false)
 
-			if t_mode == GameTypes.TargetMode.ENEMY_CELL:
-				_prompt_label.text = "[%s] 공격할 적 3×3 타일을 클릭하세요! (우클릭 취소)" % String(preview["skill_name"])
+			if card.target_mode == GameTypes.TargetMode.ENEMY_CELL:
+				_prompt_label.text = "[%s] 공격할 적 3×3 타일을 클릭하세요! (우클릭 취소)" % card.get_display_title()
 				for col in range(3):
 					for row in range(3):
 						_stage_arena.set_cell_highlight(GameTypes.Side.ENEMY, Vector2i(col, row), false, true, false)
 				if hovered_side == GameTypes.Side.ENEMY and GridSystem.is_valid_cell(hovered_pos):
-					for c in GridSystem.get_aoe_cells(hovered_pos, aoe):
+					for c in GridSystem.get_aoe_cells(hovered_pos, card.aoe_shape):
 						_stage_arena.set_cell_highlight(GameTypes.Side.ENEMY, c, false, false, true, false)
-			elif t_mode == GameTypes.TargetMode.ALLY_CELL:
-				_prompt_label.text = "[%s] 대상 아군 3×3 타일을 클릭하세요! (우클릭 취소)" % String(preview["skill_name"])
+			elif card.target_mode == GameTypes.TargetMode.ALLY_CELL:
+				_prompt_label.text = "[%s] 이동할 아군 3×3 타일을 클릭하세요! (우클릭 취소)" % card.get_display_title()
 				for col in range(3):
 					for row in range(3):
 						var pos := Vector2i(col, row)
-						var is_sel: bool = (pos == selected_actor.grid_pos)
+						var is_sel: bool = (pos == engine.hero.grid_pos)
 						_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, pos, is_sel, true, false)
 				if hovered_side == GameTypes.Side.ALLY and GridSystem.is_valid_cell(hovered_pos):
-					for c in GridSystem.get_aoe_cells(hovered_pos, aoe):
-						var c_sel: bool = (c == selected_actor.grid_pos)
-						_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, c, c_sel, false, true, is_heal_mode)
-			elif t_mode == GameTypes.TargetMode.ALLY_UNIT:
-				_prompt_label.text = "[%s] 대상 아군 멤버를 클릭하세요! (우클릭 취소)" % String(preview["skill_name"])
-				for a in engine.grid.get_alive_units(GameTypes.Side.ALLY):
-					_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, a.grid_pos, a == selected_actor, true, false)
-				if hovered_side == GameTypes.Side.ALLY and engine.grid.get_unit_at(GameTypes.Side.ALLY, hovered_pos) != null:
-					_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, hovered_pos, hovered_pos == selected_actor.grid_pos, false, true, true)
+					_stage_arena.set_cell_highlight(GameTypes.Side.ALLY, hovered_pos, hovered_pos == engine.hero.grid_pos, false, true, true)
 
 
-func _show_member_preview(card: CardData, actor: UnitState) -> void:
-	var p := engine.preview_card_for_member(card, actor)
+func _show_card_preview(card: CardData, prev: Dictionary) -> void:
 	_preview_panel.visible = true
-	var range_tag := ""
-	if int(p["target_mode"]) != GameTypes.TargetMode.NONE:
-		range_tag = "  [%s]" % GameTypes.get_aoe_name(int(p["aoe_shape"]))
-	_preview_title.text = String(p["skill_name"]) + range_tag
-	_preview_body.text = String(p["summary"])
+	var r_txt := ("  [%s]" % GameTypes.get_aoe_name(card.aoe_shape)) if card.target_mode == GameTypes.TargetMode.ENEMY_CELL else ""
+	_preview_title.text = "[%s]%s" % [card.get_display_title(), r_txt]
+	_preview_body.text = card.description
 
 	var warns: Array = []
-	if not p["can_play"]:
-		warns.append("✖ 사용 불가: " + String(p["reason"]))
-	if int(p["overwork_stress"]) > 0:
-		warns.append("⚠ 과로 경고: 이번 턴 %d번째 행동 → 스트레스 +%d!" % [actor.actions_this_turn + 1, int(p["overwork_stress"])])
-	if bool(p["spotlight_active"]):
-		warns.append("★ 스포트라이트 보너스: 위력 +30% (행동 시 스트레스 +5)")
-	if bool(p["virtue_boost"]) and card.category == GameTypes.CardCategory.COMMON:
-		warns.append("★ 영웅의 기상 강화: 공통 카드 효과 +35%!")
+	if bool(prev["is_overwork"]):
+		warns.append("⚡ 과로 캐스팅: 에너지 부족 → 스트레스 +%d 대가로 강제 발동!" % int(prev["overwork_stress"]))
+	if bool(prev["spotlight_active"]):
+		if bool(prev["spotlight_no_penalty"]):
+			warns.append("★ 스포트라이트 렌즈: 위력 +50% (스트레스 패널티 없음!)")
+		else:
+			warns.append("★ 스포트라이트: 위력 +30% (행동 시 스트레스 +5)")
+	if bool(prev["virtue_boost"]):
+		warns.append("★ 영웅의 기상: 캐릭터 카드 위력/방어 +35%!")
 	_preview_warn.text = "  |  ".join(warns)
 
 
@@ -537,28 +531,25 @@ func _on_card_clicked(idx: int) -> void:
 		return
 	if idx < 0 or idx >= engine.hand.size():
 		return
-	var card: CardData = engine.hand[idx]
-	if card.cost > engine.energy:
-		_prompt_label.text = "에너지가 부족합니다! (필요: %d, 보유: %d)" % [card.cost, engine.energy]
-		return
 	if selected_card_idx == idx:
 		_cancel_selection()
 		return
-	selected_card_idx = idx
-	selected_actor = null
-	input_state = InputState.CARD_SELECTED
-	_refresh_hand()
-	_refresh_highlights_and_preview()
+	var card: CardData = engine.hand[idx]
+	if card.target_mode == GameTypes.TargetMode.NONE:
+		# Instant 1-click cast for self/buff/Golden Key/all-enemy cards!
+		_execute_player_card(idx, Vector2i(1, 1))
+	else:
+		selected_card_idx = idx
+		input_state = InputState.TARGET_SELECT
+		_refresh_hand()
+		_refresh_highlights_and_preview()
 
 
 func _on_card_hovered(idx: int, entered: bool) -> void:
 	if input_state == InputState.IDLE:
 		if entered and idx >= 0 and idx < engine.hand.size():
 			var c: CardData = engine.hand[idx]
-			_preview_panel.visible = true
-			_preview_title.text = "[%s] (코스트 %d)" % [c.title, c.cost]
-			_preview_body.text = c.description
-			_preview_warn.text = "클릭 후 3기생 멤버에게 할당하면 고유 모션과 스킬이 발동됩니다."
+			_show_card_preview(c, engine.preview_card(c))
 		elif not entered:
 			_preview_panel.visible = false
 
@@ -577,80 +568,39 @@ func _on_cell_hovered(side: int, pos: Vector2i, entered: bool) -> void:
 func _on_cell_clicked(side: int, pos: Vector2i) -> void:
 	if input_state == InputState.BUSY or engine.battle_over:
 		return
-
 	match input_state:
 		InputState.IDLE:
-			if side == GameTypes.Side.ALLY and engine.free_steps_left > 0:
-				var ally := engine.grid.get_unit_at(GameTypes.Side.ALLY, pos)
-				if ally != null:
-					selected_actor = ally
-					input_state = InputState.FREE_STEP
-					_refresh_highlights_and_preview()
-
+			if side == GameTypes.Side.ALLY and engine.free_steps_left > 0 and engine.hero != null and pos == engine.hero.grid_pos:
+				input_state = InputState.FREE_STEP
+				_refresh_highlights_and_preview()
 		InputState.FREE_STEP:
-			if side == GameTypes.Side.ALLY and engine.can_free_step(selected_actor, pos):
-				var res := engine.execute_free_step(selected_actor, pos)
+			if side == GameTypes.Side.ALLY and engine.can_free_step(pos):
+				var res := engine.execute_free_step(pos)
 				if res["ok"]:
 					_append_log("[color=#77e8ff]%s[/color]" % String(res["log"]))
 					_stage_arena.sync_from_engine(engine, true)
 					_spawn_popups(res["popups"])
-				_cancel_selection()
-			else:
-				_cancel_selection()
-
-		InputState.CARD_SELECTED:
-			if side != GameTypes.Side.ALLY:
-				return
-			var actor := engine.grid.get_unit_at(GameTypes.Side.ALLY, pos)
-			if actor == null:
-				return
-			var card: CardData = engine.hand[selected_card_idx]
-			var preview := engine.preview_card_for_member(card, actor)
-			if not preview["can_play"]:
-				_prompt_label.text = "사용 불가: " + String(preview["reason"])
-				return
-			selected_actor = actor
-			if int(preview["target_mode"]) == GameTypes.TargetMode.NONE:
-				_execute_player_card(selected_card_idx, selected_actor, actor.grid_pos)
-			else:
-				input_state = InputState.TARGET_SELECT
-				_refresh_highlights_and_preview()
-
+			_cancel_selection()
 		InputState.TARGET_SELECT:
+			if selected_card_idx < 0 or selected_card_idx >= engine.hand.size():
+				_cancel_selection()
+				return
 			var card: CardData = engine.hand[selected_card_idx]
-			var preview := engine.preview_card_for_member(card, selected_actor)
-			var t_mode := int(preview["target_mode"])
-
-			if t_mode == GameTypes.TargetMode.ENEMY_CELL:
-				if side == GameTypes.Side.ENEMY:
-					_execute_player_card(selected_card_idx, selected_actor, pos)
-				elif side == GameTypes.Side.ALLY:
-					var other := engine.grid.get_unit_at(GameTypes.Side.ALLY, pos)
-					if other != null:
-						selected_actor = other
-						var np := engine.preview_card_for_member(card, selected_actor)
-						if int(np["target_mode"]) == GameTypes.TargetMode.NONE:
-							_execute_player_card(selected_card_idx, selected_actor, selected_actor.grid_pos)
-						else:
-							_refresh_highlights_and_preview()
-			elif t_mode == GameTypes.TargetMode.ALLY_CELL:
-				if side == GameTypes.Side.ALLY:
-					_execute_player_card(selected_card_idx, selected_actor, pos)
-			elif t_mode == GameTypes.TargetMode.ALLY_UNIT:
-				if side == GameTypes.Side.ALLY and engine.grid.get_unit_at(GameTypes.Side.ALLY, pos) != null:
-					_execute_player_card(selected_card_idx, selected_actor, pos)
+			if card.target_mode == GameTypes.TargetMode.ENEMY_CELL and side == GameTypes.Side.ENEMY:
+				_execute_player_card(selected_card_idx, pos)
+			elif card.target_mode == GameTypes.TargetMode.ALLY_CELL and side == GameTypes.Side.ALLY:
+				_execute_player_card(selected_card_idx, pos)
 
 
-func _execute_player_card(card_idx: int, actor: UnitState, target_cell: Vector2i) -> void:
+func _execute_player_card(card_idx: int, target_cell: Vector2i) -> void:
 	input_state = InputState.BUSY
 	_end_turn_btn.disabled = true
 	_cancel_btn.disabled = true
 	_preview_panel.visible = false
 
-	var actor_uid := actor.uid
-	var res := engine.play_card(card_idx, actor, target_cell)
+	var hero_uid := engine.hero.uid
+	var res := engine.play_card(card_idx, target_cell)
 	selected_card_idx = -1
-	selected_actor = null
 
 	if not res["ok"]:
 		input_state = InputState.IDLE
@@ -660,7 +610,11 @@ func _execute_player_card(card_idx: int, actor: UnitState, target_cell: Vector2i
 	if not res["cutin"].is_empty():
 		await _cutin_overlay.play_action_cutin(res["cutin"])
 
-	_stage_arena.play_unit_lunge(actor_uid, true)
+	for sid in res["supporter_swoops"]:
+		_stage_arena.play_supporter_swoop(String(sid))
+	if res["supporter_swoops"].is_empty():
+		_stage_arena.play_unit_lunge(hero_uid, true)
+
 	if float(res["shake"]) > 0.0:
 		_shake_stage(float(res["shake"]))
 	_refresh_all(true)
@@ -688,16 +642,12 @@ func _on_end_turn_pressed() -> void:
 		return
 	input_state = InputState.BUSY
 	selected_card_idx = -1
-	selected_actor = null
 	_preview_panel.visible = false
 	_refresh_all()
 
 	var report := engine.end_player_turn()
-
 	if not report["end_popups"].is_empty():
 		_spawn_popups(report["end_popups"])
-	for line in report["end_logs"]:
-		_append_log("[color=#ff8899]%s[/color]" % String(line))
 	for r_data in report["end_resolves"]:
 		await _cutin_overlay.play_resolve_cutin(r_data)
 		_refresh_all(true)
@@ -717,7 +667,7 @@ func _on_end_turn_pressed() -> void:
 			_append_log("[color=#ff99aa]%s[/color]" % String(line))
 		for r_data in act["resolves"]:
 			await _cutin_overlay.play_resolve_cutin(r_data)
-		await get_tree().create_timer(0.22 if not _cutin_overlay.fast_mode else 0.08).timeout
+		await get_tree().create_timer(0.20 if not _cutin_overlay.fast_mode else 0.07).timeout
 
 	if not report["dot_popups"].is_empty():
 		_spawn_popups(report["dot_popups"])
@@ -736,7 +686,7 @@ func _show_post_battle_modal() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.015, 0.04, 0.84)
+	dim.color = Color(0.02, 0.015, 0.04, 0.85)
 	_modal_layer.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -744,38 +694,45 @@ func _show_post_battle_modal() -> void:
 	_modal_layer.add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(760, 440)
+	panel.custom_minimum_size = Vector2(780, 460)
 	var border_col := Color(1.0, 0.86, 0.35) if engine.battle_won else Color(0.95, 0.25, 0.32)
 	panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.08, 0.07, 0.15, 0.99), border_col, 3, 12, 26, 22))
 	center.add_child(panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 14)
 	panel.add_child(vbox)
 
 	if not engine.battle_won:
 		var title := Label.new()
-		title.text = "✖ 원정 실패 — 3기생 파티 전멸"
+		title.text = "✖ 등반 실패 — %s 쓰러짐" % engine.hero.display_name
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		title.add_theme_font_size_override("font_size", 28)
 		title.add_theme_color_override("font_color", Color(1.0, 0.42, 0.46))
 		vbox.add_child(title)
 
 		var sub := Label.new()
-		sub.text = "도달 스테이지: STAGE %d / %d  ·  덱 매수: %d장\n스포트라이트 위치와 노엘의 후열 가드, 후레아의 모닥불을 활용해 다시 도전해 보세요!" % [engine.current_wave, engine.max_waves, engine.master_deck.size()]
+		sub.text = "도달 층수: %d층 / 7층  ·  최종 덱: %d장  ·  보유 유물: %d개" % [
+			engine.floor_num,
+			engine.run_state.master_deck.size(),
+			engine.run_state.relics.size(),
+		]
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sub.add_theme_font_size_override("font_size", 15)
+		sub.add_theme_font_size_override("font_size", 16)
 		vbox.add_child(sub)
 
 		var retry_btn := Button.new()
-		retry_btn.text = "새 원정 시작"
-		retry_btn.custom_minimum_size = Vector2(200, 48)
+		retry_btn.text = "캐릭터 편성 화면으로"
+		retry_btn.custom_minimum_size = Vector2(220, 48)
 		retry_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		retry_btn.pressed.connect(_on_restart_run)
+		retry_btn.pressed.connect(func() -> void:
+			_modal_layer.visible = false
+			return_to_setup_requested.emit()
+		)
 		vbox.add_child(retry_btn)
 
-	elif engine.run_won:
+	elif engine.node_type == GameTypes.MapNodeType.BOSS:
 		var title := Label.new()
 		title.text = "★★★ 1구역 [네온 라이브 스테이지] 완전 정복!! ★★★"
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -784,31 +741,49 @@ func _show_post_battle_modal() -> void:
 		vbox.add_child(title)
 
 		var sub := Label.new()
-		sub.text = "홀로라이브 3기생이 폭주 홀로그램 [네온 오버로드]를 격파했습니다!\n최종 덱: %d장  ·  생존 멤버: %d / 4명" % [engine.master_deck.size(), engine.grid.get_alive_units(GameTypes.Side.ALLY).size()]
+		sub.text = "%s & 페이몬 서포터 팀이 최종 보스 [네온 오버로드]를 격파했습니다!\n최종 덱: %d장  ·  유물: %d개  ·  남은 HP: %d/%d" % [
+			engine.hero.display_name,
+			engine.run_state.master_deck.size(),
+			engine.run_state.relics.size(),
+			engine.run_state.hp,
+			engine.run_state.max_hp,
+		]
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sub.add_theme_font_size_override("font_size", 16)
 		vbox.add_child(sub)
 
 		var again_btn := Button.new()
-		again_btn.text = "다시 한 판 플레이!"
-		again_btn.custom_minimum_size = Vector2(220, 50)
+		again_btn.text = "다른 3기생 캐릭터로 새 등반!"
+		again_btn.custom_minimum_size = Vector2(260, 52)
 		again_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		again_btn.pressed.connect(_on_restart_run)
+		again_btn.pressed.connect(func() -> void:
+			_modal_layer.visible = false
+			return_to_setup_requested.emit()
+		)
 		vbox.add_child(again_btn)
 
 	else:
+		var elite_relic: RelicData = null
+		if engine.node_type == GameTypes.MapNodeType.ELITE:
+			elite_relic = engine.run_state.grant_random_relic()
+
 		var title := Label.new()
-		title.text = "★ STAGE %d 클리어! — 전리품 카드 선택" % engine.current_wave
+		title.text = "★ 전투 승리! (+🪙 %dG 획득)" % engine.gold_reward
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		title.add_theme_font_size_override("font_size", 24)
 		title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.42))
 		vbox.add_child(title)
 
+		var sub_txt := "내 캐릭터 카드 · 1구역 특수 카드 · 서포트 카드 중 1장을 덱에 추가하거나 건너뛰세요."
+		if elite_relic != null:
+			sub_txt = "★ 엘리트 보상 유물 획득: [%s %s] — %s\n" % [elite_relic.icon_emoji, elite_relic.title, elite_relic.description] + sub_txt
+
 		var sub := Label.new()
-		sub.text = "1구역 특수 카드 & 3기생 고유 카드 중 1장을 덱에 추가하거나 건너뛸 수 있습니다.\n(전투 휴식: 생존 멤버 전원 HP +16, 스트레스 -18)"
+		sub.text = sub_txt
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		sub.add_theme_font_size_override("font_size", 14)
-		sub.add_theme_color_override("font_color", Color(0.84, 0.88, 0.96))
+		sub.add_theme_color_override("font_color", Color(0.86, 0.90, 0.98))
 		vbox.add_child(sub)
 
 		var cards_row := HBoxContainer.new()
@@ -816,51 +791,29 @@ func _show_post_battle_modal() -> void:
 		cards_row.add_theme_constant_override("separation", 20)
 		vbox.add_child(cards_row)
 
-		var choices := engine.generate_reward_choices()
+		var choices := engine.run_state.generate_card_rewards(3)
 		for i in range(choices.size()):
 			var c: CardData = choices[i]
 			var cv := CardView.new()
 			cv.setup(i, c, true, false)
 			cv.card_clicked.connect(func(_idx: int) -> void:
-				engine.add_reward_card(c)
-				_append_log("[color=#ffd166]★ 전리품 획득: [%s] 덱에 추가![/color]" % c.title)
-				_advance_to_next_wave()
+				engine.run_state.master_deck.append(c.duplicate_card())
+				_modal_layer.visible = false
+				battle_completed.emit(true, false)
 			)
 			cards_row.add_child(cv)
 
 		var skip_btn := Button.new()
-		skip_btn.text = "카드 보상 건너뛰기 (Skip) → 다음 스테이지"
-		skip_btn.custom_minimum_size = Vector2(300, 44)
+		skip_btn.text = "카드 보상 건너뛰기 (Skip) → 등반 맵으로"
+		skip_btn.custom_minimum_size = Vector2(310, 44)
 		skip_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		skip_btn.pressed.connect(func() -> void:
-			_append_log("[color=#aaaaaa]전리품 카드를 건너뛰었습니다.[/color]")
-			_advance_to_next_wave()
+			_modal_layer.visible = false
+			battle_completed.emit(true, false)
 		)
 		vbox.add_child(skip_btn)
 
 	_modal_layer.visible = true
-
-
-func _advance_to_next_wave() -> void:
-	_modal_layer.visible = false
-	engine.heal_between_waves()
-	engine.start_wave(engine.current_wave + 1)
-	input_state = InputState.IDLE
-	selected_card_idx = -1
-	selected_actor = null
-	_append_log("[color=#ff99dd]━━ %s 돌입! ━━[/color]" % engine.wave_title)
-	_refresh_all(false)
-
-
-func _on_restart_run() -> void:
-	_modal_layer.visible = false
-	_log_box.clear()
-	engine.start_new_run()
-	input_state = InputState.IDLE
-	selected_card_idx = -1
-	selected_actor = null
-	_append_log("[color=#ff99dd]★ 새 원정 시작! (홀로라이브 3기생 — 1구역 네온 라이브 스테이지)[/color]")
-	_refresh_all(false)
 
 
 func _on_toggle_fast_mode() -> void:
@@ -870,7 +823,6 @@ func _on_toggle_fast_mode() -> void:
 
 func _cancel_selection() -> void:
 	selected_card_idx = -1
-	selected_actor = null
 	input_state = InputState.IDLE
 	_refresh_hand()
 	_refresh_highlights_and_preview()

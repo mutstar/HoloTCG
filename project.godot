@@ -7,7 +7,7 @@ config_version=5
 
 config/name="HoloTCG: Darkest Stage"
 config/description="Hololive Gen 3 3x3 Tactical Deckbuilding Roguelike Prototype"
-run/main_scene="res://scenes/battle/BattleScene.tscn"
+run/main_scene="res://scenes/main/GameApp.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 

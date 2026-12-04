@@ -10,8 +10,8 @@ var enemy_data: EnemyData = null
 
 var display_name: String = ""
 var short_name: String = ""
-var max_hp: int = 50
-var hp: int = 50
+var max_hp: int = 74
+var hp: int = 74
 var block: int = 0
 
 var stress: int = 0
@@ -19,7 +19,7 @@ var max_stress: int = 100
 var resolve_state: int = GameTypes.ResolveState.NORMAL
 var resolve_label: String = ""
 
-var actions_this_turn: int = 0
+var attacks_this_turn: int = 0
 
 # Status effects
 var evade: int = 0
@@ -29,7 +29,6 @@ var atk_buff: int = 0
 var atk_buff_turns: int = 0
 var next_atk_mult: float = 1.0
 var counter_dmg: int = 0
-var guarding_behind: bool = false
 
 # Enemy AI state
 var pattern_index: int = 0
@@ -38,15 +37,16 @@ var intent_target_cell: Vector2i = Vector2i.ZERO
 var intent_affected_cells: Array = []
 
 
-static func from_member(data: MemberData) -> UnitState:
+static func from_member(data: MemberData, cur_hp: int = -1, cur_max_hp: int = -1, cur_stress: int = 0) -> UnitState:
 	var u := UnitState.new()
 	u.uid = "ally_" + data.id
 	u.side = GameTypes.Side.ALLY
 	u.member_data = data
 	u.display_name = data.display_name
 	u.short_name = data.short_name
-	u.max_hp = data.max_hp
-	u.hp = data.max_hp
+	u.max_hp = cur_max_hp if cur_max_hp > 0 else data.max_hp
+	u.hp = cur_hp if cur_hp >= 0 else u.max_hp
+	u.stress = cur_stress
 	u.grid_pos = data.start_pos
 	return u
 
@@ -92,18 +92,9 @@ func get_portrait_path() -> String:
 	return ""
 
 
-func get_overwork_stress_for_next_action() -> int:
-	if actions_this_turn <= 0:
-		return 0
-	if actions_this_turn == 1:
-		return 15
-	return 25
-
-
 func start_turn_reset() -> void:
-	actions_this_turn = 0
+	attacks_this_turn = 0
 	block = 0
-	guarding_behind = false
 	counter_dmg = 0
 	if atk_buff_turns > 0:
 		atk_buff_turns -= 1
