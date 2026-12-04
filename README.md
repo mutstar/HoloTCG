@@ -32,9 +32,8 @@ Godot 4 (GDScript) 기반의 **홀로라이브 3기생 3×3 택티컬 덱빌딩 
 
 전체 전투 규칙과 1~5단계 개발 로드맵은 [docs/DESIGN_ROADMAP.md](docs/DESIGN_ROADMAP.md)에서 확인할 수 있습니다.
 
-## 스프라이트 / 초상화 교체 및 모션·이펙트 가이드
+## 스프라이트 / 모션 · 이펙트 가이드
 
-현재 캐릭터 도트 스프라이트는 프로토타입용 임시 리소스이며, `assets/sprites/`에 아래 파일명으로 투명 PNG를 교체하면 코드 수정 없이 바로 반영됩니다.
-- `pekora.png`, `noel.png`, `marine.png`, `flare.png`
+홀로라이브 3기생 4인(`pekora.png`, `noel.png`, `marine.png`, `flare.png`)은 공식 일러스트 기반의 **통일된 3등신 SD 애니풍 픽셀아트 스프라이트**로 교체되어 있습니다 (`assets/sprites/`).
 
-상세 도트 규격, 애니메이션 시트 포맷, 추천 GitHub 픽셀/이펙트 스킬·MCP 목록은 [docs/ART_AND_MOTION_GUIDE.md](docs/ART_AND_MOTION_GUIDE.md)를 참고하세요.
+추후 프레임 모션 시트 제작 규격 및 추천 GitHub 픽셀/이펙트 스킬·MCP 목록은 [docs/ART_AND_MOTION_GUIDE.md](docs/ART_AND_MOTION_GUIDE.md)를 참고하세요.
