@@ -50,7 +50,7 @@ func start_battle_from_run(p_run: RunState, p_node_type: int, p_floor: int) -> A
 	encounter_title = String(enc["title"])
 	encounter_subtitle = String(enc["subtitle"])
 	gold_reward = int(enc["gold_reward"])
-	grid.reset_tiles(enc["ally_tiles"], enc["enemy_tiles"])
+	grid.reset_tiles()
 
 	hero = UnitState.from_member(run_state.main_member, run_state.hp, run_state.max_hp, run_state.stress)
 	grid.allies = [hero]
@@ -110,7 +110,44 @@ func begin_player_turn() -> void:
 	if hero != null and hero.is_alive():
 		hero.start_turn_reset()
 	_draw_cards(HAND_DRAW_COUNT)
+	_plan_stage_environment()
 	_plan_enemy_intents()
+
+
+# Zone 1 Dynamic Environment (Into the Breach style!):
+# - Every 2 turns (1, 3, 5...): Roaming Spotlight shifts to fresh ally & enemy tiles!
+# - Every turn: Overhead Stage Light Rig telegraphs to fall at turn end (18 dmg to ANY unit standing there!)
+func _plan_stage_environment() -> void:
+	# 1. Roaming Spotlight shifts every 2 turns
+	if turn_number % 2 == 1:
+		for c in range(3):
+			for r in range(3):
+				grid.ally_tiles[Vector2i(c, r)] = GameTypes.TileType.NORMAL
+				grid.enemy_tiles[Vector2i(c, r)] = GameTypes.TileType.NORMAL
+		var ally_spot := Vector2i(rng.randi_range(0, 2), rng.randi_range(0, 2))
+		var enemy_spot := Vector2i(rng.randi_range(0, 2), rng.randi_range(0, 2))
+		grid.ally_tiles[ally_spot] = GameTypes.TileType.SPOTLIGHT
+		grid.enemy_tiles[enemy_spot] = GameTypes.TileType.SPOTLIGHT
+
+	# 2. Telegraph Falling Overhead Stage Lights (1 on Ally grid, 1 on Enemy grid — 18 dmg!)
+	grid.falling_lights.clear()
+	if hero != null and hero.is_alive():
+		var a_pos := hero.grid_pos
+		if rng.randf() < 0.45:
+			var adj := grid.get_adjacent_empty_cells(GameTypes.Side.ALLY, hero.grid_pos)
+			if not adj.is_empty():
+				a_pos = adj[rng.randi_range(0, adj.size() - 1)]
+		grid.falling_lights.append({"side": GameTypes.Side.ALLY, "pos": a_pos, "damage": 18})
+
+	var alive_enemies := grid.get_alive_units(GameTypes.Side.ENEMY)
+	if not alive_enemies.is_empty():
+		var ref_e: UnitState = alive_enemies[rng.randi_range(0, alive_enemies.size() - 1)]
+		var e_pos := ref_e.grid_pos
+		# 60% chance to telegraph 1 tile BEHIND an enemy so player can Knockback them right under the falling light!
+		var behind := Vector2i(ref_e.grid_pos.x + 1, ref_e.grid_pos.y)
+		if GridSystem.is_valid_cell(behind) and rng.randf() < 0.60:
+			e_pos = behind
+		grid.falling_lights.append({"side": GameTypes.Side.ENEMY, "pos": e_pos, "damage": 18})
 
 
 func _plan_enemy_intents() -> void:
@@ -630,6 +667,9 @@ func end_player_turn() -> Dictionary:
 		"end_popups": [],
 		"end_resolves": [],
 		"end_logs": [],
+		"env_popups": [],
+		"env_logs": [],
+		"env_shake": 0.0,
 		"enemy_actions": [],
 		"dot_popups": [],
 	}
@@ -648,12 +688,30 @@ func end_player_turn() -> Dictionary:
 	while not hand.is_empty():
 		discard_pile.append(hand.pop_back())
 
-	# 2. Ally hazard tile
-	if hero.is_alive() and grid.get_tile_type(GameTypes.Side.ALLY, hero.grid_pos) == GameTypes.TileType.HAZARD:
-		hero.hp = maxi(0, hero.hp - 6)
-		report["end_popups"].append({"side": GameTypes.Side.ALLY, "pos": hero.grid_pos, "text": "화염 바닥 -6", "color": Color(1.0, 0.42, 0.2)})
+	# 2. INTO THE BREACH ENVIRONMENT PHASE: Falling Overhead Stage Lights crash BEFORE enemies act!
+	if not grid.falling_lights.is_empty():
+		var env_dummy := {"popups": report["env_popups"], "resolves": report["end_resolves"], "log_lines": report["env_logs"], "shake": 0.0}
+		for fl in grid.falling_lights:
+			var side: int = int(fl["side"])
+			var pos: Vector2i = fl["pos"]
+			var dmg: int = int(fl["damage"])
+			var victim := grid.get_unit_at(side, pos)
+			if victim != null and victim.is_alive():
+				if victim.side == GameTypes.Side.ALLY and victim.evade > 0:
+					victim.evade -= 1
+					report["env_popups"].append({"side": side, "pos": pos, "text": "💡 조명 회피!", "color": Color(0.45, 1.0, 0.85)})
+					report["env_logs"].append("[환경 기믹] 천장 조명 낙하 — %s 회피!" % victim.short_name)
+				else:
+					_deal_damage(victim, dmg, env_dummy, "", 0, 0, "")
+					report["env_popups"].append({"side": side, "pos": pos, "text": "💡 조명 낙하!", "color": Color(1.0, 0.84, 0.24)})
+					report["env_logs"].append("💥 [환경 기믹] 천장 조명이 %s 위로 추락! (%d 피해!)" % [victim.short_name, dmg])
+					report["env_shake"] = 14.0
+			else:
+				report["env_popups"].append({"side": side, "pos": pos, "text": "💡 쾅! (빈 칸)", "color": Color(0.85, 0.78, 0.50)})
+				report["env_shake"] = maxf(float(report["env_shake"]), 7.0)
+		grid.falling_lights.clear()
 
-	# 3. Enemy actions
+	# 3. Enemy actions (enemies crushed by Falling Stage Lights can no longer attack!)
 	for e in grid.get_alive_units(GameTypes.Side.ENEMY):
 		if _check_battle_end():
 			break

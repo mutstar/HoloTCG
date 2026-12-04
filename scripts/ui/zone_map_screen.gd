@@ -4,9 +4,10 @@ extends Control
 signal battle_node_selected(node_id: String, node_type: int, floor_num: int)
 signal new_run_requested()
 
-# Exact calibrated room centers matching neon_tower_map.png (5 floors bottom->top x 3 cols)
-const COL_NORM_X := [0.212, 0.500, 0.790]
-const FLOOR_NORM_Y := [0.895, 0.715, 0.535, 0.355, 0.145] # Floor 1..5
+const ROOM_W := 272.0
+const ROOM_H := 112.0
+const TOWER_LEFT := 120.0   # 5 cols * 272 = 1360 -> centered inside 1600px!
+const TOWER_BOTTOM := 760.0 # Inside 796px tower area
 
 var run_state: RunState = null
 
@@ -17,8 +18,7 @@ var _alert_label: Label
 var _relic_box: HBoxContainer
 var _deck_btn: Button
 var _tower_area: Control
-var _tower_bg: TextureRect
-var _route_canvas: _TowerRouteCanvas
+var _tower_canvas: _ProceduralTowerCanvas
 var _hero_marker: _TowerHeroMarker
 var _room_widgets: Dictionary = {}
 var _modal_layer: Control
@@ -89,32 +89,20 @@ func _build_ui() -> void:
 	reset_btn.pressed.connect(func() -> void: new_run_requested.emit())
 	hb.add_child(reset_btn)
 
-	# 2. 5-STORY NEON CONCERT TOWER CUTAWAY AREA (y: 58..854, height 796px)
+	# 2. PROCEDURAL 6-STORY TOWER CUTAWAY AREA (y: 58..854, height 796px)
 	_tower_area = Control.new()
 	_tower_area.anchor_left = 0.0
 	_tower_area.anchor_right = 1.0
 	_tower_area.anchor_top = 0.0
 	_tower_area.anchor_bottom = 1.0
-	_tower_area.offset_left = 0.0
-	_tower_area.offset_right = 0.0
 	_tower_area.offset_top = 58.0
 	_tower_area.offset_bottom = -46.0
 	add_child(_tower_area)
 
-	_tower_bg = TextureRect.new()
-	_tower_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_tower_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_tower_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_tower_bg.stretch_mode = TextureRect.STRETCH_SCALE
-	_tower_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if ResourceLoader.exists("res://assets/bg/neon_tower_map.png"):
-		_tower_bg.texture = ResourceLoader.load("res://assets/bg/neon_tower_map.png")
-	_tower_area.add_child(_tower_bg)
-
-	_route_canvas = _TowerRouteCanvas.new()
-	_route_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_route_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tower_area.add_child(_route_canvas)
+	_tower_canvas = _ProceduralTowerCanvas.new()
+	_tower_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tower_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tower_area.add_child(_tower_canvas)
 
 	_hero_marker = _TowerHeroMarker.new()
 	_hero_marker.z_index = 25
@@ -131,13 +119,13 @@ func _build_ui() -> void:
 	add_child(legend)
 
 	var leg_lbl := Label.new()
-	leg_lbl.text = "🏢 5층 네온 콘서트 타워 등반: 빛나는 인접 방을 클릭해 좌/우 복도 횡이동 · 위/아래 계단으로 자유 탐색! (클리어한 방은 무료 통과 · 5층 옥상 👑 보스 격파 시 정복!)"
+	leg_lbl.text = "🏰 절차적 생성 고딕 콘서트 타워: 매 판 건물 구조가 랜덤 생성! 빛나는 인접 방을 클릭해 좌/우 복도 · 위/아래 계단으로 6층 옥상 👑 보스까지 등반하세요!"
 	leg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	leg_lbl.add_theme_font_size_override("font_size", 13)
 	leg_lbl.add_theme_color_override("font_color", Color(0.92, 0.90, 0.98))
 	legend.add_child(leg_lbl)
 
-	# 4. MODAL LAYER (Shop, Rest, Event, Deck)
+	# 4. MODAL LAYER
 	_modal_layer = Control.new()
 	_modal_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal_layer.visible = false
@@ -145,10 +133,10 @@ func _build_ui() -> void:
 	add_child(_modal_layer)
 
 
-func _room_center(floor_num: int, col: int) -> Vector2:
-	var w := 1600.0
-	var h := 796.0
-	return Vector2(COL_NORM_X[col] * w, FLOOR_NORM_Y[floor_num - 1] * h)
+static func get_room_rect(floor_num: int, col: int) -> Rect2:
+	var x := TOWER_LEFT + float(col) * ROOM_W
+	var y := TOWER_BOTTOM - float(floor_num) * ROOM_H
+	return Rect2(x, y, ROOM_W, ROOM_H)
 
 
 func refresh_map(animate_hero: bool = true) -> void:
@@ -191,7 +179,6 @@ func refresh_map(animate_hero: bool = true) -> void:
 		pill.add_child(rl)
 		_relic_box.add_child(pill)
 
-	# Rebuild room interactive buttons inside the 5-story tower cutaway!
 	for w in _room_widgets.values():
 		w.queue_free()
 	_room_widgets.clear()
@@ -200,15 +187,17 @@ func refresh_map(animate_hero: bool = true) -> void:
 	var cur_floor: int = int(cur_node["floor"])
 	var cur_col: int = int(cur_node["col"])
 	var avail := run_state.get_available_next_node_ids()
-	var positions: Dictionary = {}
+	var rects: Dictionary = {}
 
-	for nid in run_state.map_nodes.keys():
+	for nid_v in run_state.map_nodes.keys():
+		var nid := String(nid_v)
 		var nd: Dictionary = run_state.map_nodes[nid]
-		positions[nid] = _room_center(int(nd["floor"]), int(nd["col"]))
+		rects[nid] = get_room_rect(int(nd["floor"]), int(nd["col"]))
 
-	_route_canvas.setup(run_state.map_nodes, positions, run_state.current_node_id, avail)
+	_tower_canvas.setup_tower(run_state.map_nodes, rects, run_state.current_node_id, avail)
 
-	for nid in run_state.map_nodes.keys():
+	for nid_v in run_state.map_nodes.keys():
+		var nid := String(nid_v)
 		var nd: Dictionary = run_state.map_nodes[nid]
 		var fnum: int = int(nd["floor"])
 		var col: int = int(nd["col"])
@@ -218,13 +207,12 @@ func refresh_map(animate_hero: bool = true) -> void:
 		var is_cleared: bool = bool(nd["cleared"])
 		var is_start: bool = bool(nd["is_start"])
 
-		var center: Vector2 = positions[nid]
+		var r: Rect2 = rects[nid]
 		var btn := Button.new()
-		var bw := 178.0 if ntype == GameTypes.MapNodeType.BOSS else 156.0
-		var bh := 56.0
+		var bw := 152.0
+		var bh := 48.0
 		btn.size = Vector2(bw, bh)
-		# Place badge nicely on right-upper area of each room so hero sprite fits cleanly on left!
-		btn.position = Vector2(center.x - bw * 0.5 + (24.0 if is_cur else 0.0), center.y - bh * 0.5 + 8.0)
+		btn.position = Vector2(r.position.x + r.size.x - bw - 14.0, r.position.y + r.size.y * 0.5 - bh * 0.5 + 4.0)
 
 		var dir_prefix := ""
 		if is_avail:
@@ -237,44 +225,44 @@ func refresh_map(animate_hero: bool = true) -> void:
 			elif col > cur_col:
 				dir_prefix = "▶ "
 
-		var room_label := "🚪 로비 입구" if is_start else GameTypes.get_node_type_label(ntype)
+		var room_label := "🚪 로비" if is_start else GameTypes.get_node_type_label(ntype)
 		if is_cur:
-			btn.text = "● 현재 위치\n%s" % room_label
+			btn.text = "● 현재 방\n%s" % room_label
 		elif is_cleared:
-			btn.text = "%s%s\n✓ 통과 가능" % [dir_prefix, room_label]
+			btn.text = "%s%s\n✓ 통과" % [dir_prefix, room_label]
 		else:
 			btn.text = "%s%d층 %s" % [dir_prefix, fnum, room_label]
 
-		btn.add_theme_font_size_override("font_size", 13)
+		btn.add_theme_font_size_override("font_size", 12)
 		var accent := Color(0.55, 0.90, 1.0) if is_start else GameTypes.get_node_type_color(ntype)
 
 		if is_cur:
-			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.10, 0.24, 0.22, 0.88), Color(0.42, 0.98, 0.72), 3, 8))
+			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.08, 0.24, 0.22, 0.90), Color(0.42, 0.98, 0.72), 3, 6))
+			btn.add_theme_color_override("font_disabled_color", Color(0.88, 1.0, 0.94))
 			btn.disabled = true
 		elif is_avail:
-			var bg_col := Color(0.10, 0.14, 0.20, 0.86) if is_cleared else Color(0.16, 0.11, 0.26, 0.92)
-			var brd_col := Color(0.52, 0.94, 0.88) if is_cleared else Color(1.0, 0.90, 0.32)
-			btn.add_theme_stylebox_override("normal", UITheme.make_box(bg_col, brd_col, 3, 8))
-			btn.add_theme_stylebox_override("hover", UITheme.make_box(bg_col.lightened(0.14), Color(1.0, 0.98, 0.70), 4, 8))
+			var bg_col := Color(0.09, 0.14, 0.22, 0.88) if is_cleared else Color(0.18, 0.11, 0.28, 0.94)
+			var brd_col := Color(0.50, 0.94, 0.88) if is_cleared else Color(1.0, 0.90, 0.34)
+			btn.add_theme_stylebox_override("normal", UITheme.make_box(bg_col, brd_col, 3, 6))
+			btn.add_theme_stylebox_override("hover", UITheme.make_box(bg_col.lightened(0.15), Color(1.0, 0.98, 0.72), 4, 6))
 			btn.disabled = false
 		else:
-			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.05, 0.05, 0.10, 0.76), Color(accent.r, accent.g, accent.b, 0.55), 2, 8))
+			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.07, 0.06, 0.14, 0.84), Color(accent.r, accent.g, accent.b, 0.68), 2, 6))
+			btn.add_theme_color_override("font_disabled_color", Color(0.76, 0.78, 0.88))
 			btn.disabled = true
 
 		btn.pressed.connect(func() -> void: _on_room_clicked(nid))
 		_tower_area.add_child(btn)
 		_room_widgets[nid] = btn
 
-	# Place mini Hero + Paimon Supporter right inside current room!
 	_hero_marker.setup_duo(run_state.main_member, sup)
-	var cur_pos: Vector2 = positions[run_state.current_node_id]
-	_hero_marker.move_to_room(cur_pos + Vector2(-98.0, -2.0), animate_hero)
+	var cur_r: Rect2 = rects[run_state.current_node_id]
+	_hero_marker.move_to_room(Vector2(cur_r.position.x + 58.0, cur_r.position.y + cur_r.size.y * 0.52), animate_hero)
 
 
 func _on_room_clicked(node_id: String) -> void:
 	var nd: Dictionary = run_state.map_nodes[node_id]
 	if bool(nd["cleared"]):
-		# Free walk through already-cleared hallways / down stairs!
 		run_state.move_to_cleared_room(node_id)
 		refresh_map(true)
 		return
@@ -606,46 +594,213 @@ func _prepare_modal(w: float, h: float, border_col: Color) -> VBoxContainer:
 	return vbox
 
 
-class _TowerRouteCanvas extends Control:
+# ---------------------------------------------------------------------------
+# PROCEDURAL PIXEL-ART GOTHIC CONCERT TOWER ARCHITECTURE RENDERER
+# Dynamically builds walls, roofs, spires, spotlights, doorways, stair shafts,
+# and themed room interiors from whatever asymmetric footprint was generated!
+# ---------------------------------------------------------------------------
+class _ProceduralTowerCanvas extends Control:
 	var nodes: Dictionary = {}
-	var positions: Dictionary = {}
+	var rects: Dictionary = {}
 	var current_id: String = ""
 	var avail: Array = []
+	var stars: Array = []
+	var anim_t: float = 0.0
 
-	func setup(p_nodes: Dictionary, p_pos: Dictionary, p_cur: String, p_avail: Array) -> void:
+	func _ready() -> void:
+		var sr := RandomNumberGenerator.new()
+		sr.seed = 333071
+		for _i in range(95):
+			stars.append(Vector3(sr.randf_range(10.0, 1590.0), sr.randf_range(8.0, 620.0), sr.randf_range(1.5, 3.2)))
+
+	func _process(delta: float) -> void:
+		anim_t += delta
+		queue_redraw()
+
+	func setup_tower(p_nodes: Dictionary, p_rects: Dictionary, p_cur: String, p_avail: Array) -> void:
 		nodes = p_nodes
-		positions = p_pos
+		rects = p_rects
 		current_id = p_cur
 		avail = p_avail
 		queue_redraw()
 
+	func _has_coord(floor_num: int, col: int) -> bool:
+		return nodes.has("f%d_c%d" % [floor_num, col])
+
 	func _draw() -> void:
-		var drawn_pairs: Dictionary = {}
+		var W := size.x if size.x > 10.0 else 1600.0
+		var H := size.y if size.y > 10.0 else 796.0
+
+		# 1. Starry gothic twilight sky gradient
+		for band in range(10):
+			var t := float(band) / 10.0
+			var col := Color(0.04, 0.03, 0.10).lerp(Color(0.11, 0.07, 0.21), t)
+			draw_rect(Rect2(0, t * H, W, H * 0.11), col, true)
+
+		# Moon placed in open sky (flips to top-left if 6F rooftop occupies right side!) + twinkling stars
+		var moon_x := 170.0 if (_has_coord(6, 4) or _has_coord(6, 3)) else 1420.0
+		draw_circle(Vector2(moon_x, 74), 34.0, Color(0.96, 0.92, 0.72, 0.92))
+		draw_circle(Vector2(moon_x + 12.0, 68), 29.0, Color(0.05, 0.04, 0.12, 1.0))
+		for s in stars:
+			var twk := 0.55 + 0.45 * sin(anim_t * 2.5 + s.x)
+			draw_rect(Rect2(s.x, s.y, s.z, s.z), Color(0.88, 0.86, 1.0, 0.45 * twk), true)
+
+		# Ground obsidian courtyard base
+		draw_rect(Rect2(0, 760, W, H - 760), Color(0.05, 0.04, 0.09), true)
+		draw_line(Vector2(0, 760), Vector2(W, 760), Color(0.32, 0.26, 0.48), 3.0)
+
+		# 2. First draw dramatic rooftop spotlight beams shooting into night sky for exposed roofs!
+		var pulse := 0.5 + 0.5 * sin(anim_t * 3.0)
 		for nid_v in nodes.keys():
 			var nid := String(nid_v)
 			var nd: Dictionary = nodes[nid]
-			if not positions.has(nid):
-				continue
-			var p1: Vector2 = positions[nid]
-			for nb in nd.get("neighbors", []):
-				var nb_id := String(nb)
-				if not positions.has(nb_id):
-					continue
-				var pair_key: String = (nid + "_" + nb_id) if nid < nb_id else (nb_id + "_" + nid)
-				if drawn_pairs.has(pair_key):
-					continue
-				drawn_pairs[pair_key] = true
-				var p2: Vector2 = positions[nb_id]
-				var is_active: bool = (nid == current_id and nb_id in avail) or (nb_id == current_id and nid in avail)
-				var is_vertical: bool = (int(nd["floor"]) != int(nodes[nb_id]["floor"]))
+			var fnum: int = int(nd["floor"])
+			var col: int = int(nd["col"])
+			var r: Rect2 = rects[nid]
+			if not _has_coord(fnum + 1, col):
+				if int(nd["type"]) == GameTypes.MapNodeType.BOSS:
+					# Boss rooftop grand searchlights!
+					var b1 := PackedVector2Array([Vector2(r.position.x + 36, r.position.y), Vector2(r.position.x - 30, 0), Vector2(r.position.x + 110, 0), Vector2(r.position.x + 86, r.position.y)])
+					var b2 := PackedVector2Array([Vector2(r.end.x - 86, r.position.y), Vector2(r.end.x - 110, 0), Vector2(r.end.x + 30, 0), Vector2(r.end.x - 36, r.position.y)])
+					draw_colored_polygon(b1, Color(1.0, 0.24, 0.72, 0.18 + 0.05 * pulse))
+					draw_colored_polygon(b2, Color(0.28, 0.88, 1.0, 0.18 + 0.05 * pulse))
 
-				if is_active:
-					draw_line(p1, p2, Color(1.0, 0.90, 0.34, 0.95), 5.0, true)
-				elif is_vertical:
-					# Subtle glowing vertical stair/lift guide
-					draw_line(p1, p2, Color(0.32, 0.85, 0.98, 0.45), 3.0, true)
+		# 3. Draw every procedurally generated room (interior + gothic stone walls + roofs + spires!)
+		for nid_v in nodes.keys():
+			var nid := String(nid_v)
+			var nd: Dictionary = nodes[nid]
+			var fnum: int = int(nd["floor"])
+			var col: int = int(nd["col"])
+			var ntype: int = int(nd["type"])
+			var r: Rect2 = rects[nid]
+			var is_cur: bool = (nid == current_id)
+			var is_avail: bool = (nid in avail)
+			var is_start: bool = bool(nd["is_start"])
+
+			# Room interior backdrop by type
+			var wall_bg := Color(0.11, 0.09, 0.18, 0.96)
+			if is_start:
+				wall_bg = Color(0.15, 0.09, 0.16, 0.96)
+			elif ntype == GameTypes.MapNodeType.SHOP:
+				wall_bg = Color(0.18, 0.13, 0.10, 0.96)
+			elif ntype == GameTypes.MapNodeType.REST:
+				wall_bg = Color(0.10, 0.15, 0.14, 0.96)
+			elif ntype == GameTypes.MapNodeType.ELITE:
+				wall_bg = Color(0.18, 0.07, 0.13, 0.96)
+			elif ntype == GameTypes.MapNodeType.EVENT:
+				wall_bg = Color(0.14, 0.08, 0.22, 0.96)
+			elif ntype == GameTypes.MapNodeType.BOSS:
+				wall_bg = Color(0.19, 0.06, 0.18, 0.96)
+
+			draw_rect(r, wall_bg, true)
+			# Subtle pixel brick courses inside room
+			for by in range(int(r.position.y) + 18, int(r.end.y) - 10, 22):
+				draw_line(Vector2(r.position.x + 8, by), Vector2(r.end.x - 8, by), Color(1, 1, 1, 0.04), 1.0)
+
+			# Room-specific decorative pixel props!
+			_draw_room_decor(r, ntype, is_start)
+
+			# Thick stone floor slab & ceiling girder
+			draw_rect(Rect2(r.position.x, r.end.y - 10, r.size.x, 10), Color(0.22, 0.20, 0.30), true)
+			draw_line(Vector2(r.position.x, r.end.y - 10), Vector2(r.end.x, r.end.y - 10), Color(0.45, 0.42, 0.62), 2.0)
+			draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 8), Color(0.18, 0.16, 0.26), true)
+
+			# Cantilevered overhanging wings get gothic stone support corbels underneath!
+			if fnum > 1 and not _has_coord(fnum - 1, col):
+				draw_rect(Rect2(r.position.x + 6, r.end.y, r.size.x - 12, 8), Color(0.18, 0.16, 0.26), true)
+				if _has_coord(fnum - 1, col + 1):
+					var corbel_l := PackedVector2Array([
+						Vector2(r.position.x + 36, r.end.y),
+						Vector2(r.end.x, r.end.y),
+						Vector2(r.end.x, r.end.y + 44),
+					])
+					draw_colored_polygon(corbel_l, Color(0.19, 0.17, 0.28))
+					draw_line(Vector2(r.position.x + 36, r.end.y), Vector2(r.end.x, r.end.y + 44), Color(0.38, 0.35, 0.54), 2.5)
+				elif _has_coord(fnum - 1, col - 1):
+					var corbel_r := PackedVector2Array([
+						Vector2(r.position.x, r.end.y),
+						Vector2(r.end.x - 36, r.end.y),
+						Vector2(r.position.x, r.end.y + 44),
+					])
+					draw_colored_polygon(corbel_r, Color(0.19, 0.17, 0.28))
+					draw_line(Vector2(r.end.x - 36, r.end.y), Vector2(r.position.x, r.end.y + 44), Color(0.38, 0.35, 0.54), 2.5)
 				else:
-					draw_line(p1, p2, Color(0.65, 0.58, 0.88, 0.28), 2.5, true)
+					# Far-cantilever ornate hanging stone brackets
+					draw_colored_polygon(PackedVector2Array([Vector2(r.position.x + 20, r.end.y), Vector2(r.position.x + 56, r.end.y), Vector2(r.position.x + 38, r.end.y + 22)]), Color(0.20, 0.18, 0.30))
+					draw_colored_polygon(PackedVector2Array([Vector2(r.end.x - 56, r.end.y), Vector2(r.end.x - 20, r.end.y), Vector2(r.end.x - 38, r.end.y + 22)]), Color(0.20, 0.18, 0.30))
+
+			# Exposed exterior walls get thick gothic stone buttresses + neon trim!
+			if not _has_coord(fnum, col - 1):
+				draw_rect(Rect2(r.position.x - 8, r.position.y - 2, 14, r.size.y + 4), Color(0.24, 0.22, 0.34), true)
+				draw_rect(Rect2(r.position.x - 8, r.position.y - 2, 14, r.size.y + 4), Color(0.08, 0.07, 0.14), false, 2.0)
+			if not _has_coord(fnum, col + 1):
+				draw_rect(Rect2(r.end.x - 6, r.position.y - 2, 14, r.size.y + 4), Color(0.24, 0.22, 0.34), true)
+				draw_rect(Rect2(r.end.x - 6, r.position.y - 2, 14, r.size.y + 4), Color(0.08, 0.07, 0.14), false, 2.0)
+
+			# Exposed rooftops get crenellated gothic battlements, neon rail, or concert truss!
+			if not _has_coord(fnum + 1, col):
+				draw_rect(Rect2(r.position.x - 4, r.position.y - 10, r.size.x + 8, 12), Color(0.26, 0.24, 0.38), true)
+				for bx in range(int(r.position.x), int(r.end.x) - 12, 28):
+					draw_rect(Rect2(bx, r.position.y - 18, 16, 10), Color(0.28, 0.26, 0.42), true)
+				var neon_col := Color(1.0, 0.28, 0.72) if ntype == GameTypes.MapNodeType.BOSS else Color(0.32, 0.86, 1.0)
+				draw_line(Vector2(r.position.x + 4, r.position.y - 2), Vector2(r.end.x - 4, r.position.y - 2), neon_col, 2.5)
+				if ntype == GameTypes.MapNodeType.BOSS:
+					# Concert steel lighting truss over Boss rooftop!
+					draw_rect(Rect2(r.position.x + 14, r.position.y - 44, r.size.x - 28, 30), Color(0.18, 0.16, 0.28), false, 3.0)
+					draw_line(Vector2(r.position.x + 14, r.position.y - 44), Vector2(r.end.x - 14, r.position.y - 14), Color(0.34, 0.30, 0.48), 1.5)
+					draw_line(Vector2(r.end.x - 14, r.position.y - 44), Vector2(r.position.x + 14, r.position.y - 14), Color(0.34, 0.30, 0.48), 1.5)
+
+			# Horizontal open arched doorway on right edge if connected!
+			if bool(nd["door_right"]):
+				draw_rect(Rect2(r.end.x - 8, r.end.y - 58, 16, 48), Color(0.05, 0.04, 0.09), true)
+				draw_rect(Rect2(r.end.x - 8, r.end.y - 58, 16, 48), Color(0.55, 0.50, 0.78, 0.75), false, 2.0)
+
+			# Interior wall pillar between connected rooms
+			if _has_coord(fnum, col + 1):
+				draw_rect(Rect2(r.end.x - 3, r.position.y + 8, 6, r.size.y - 66), Color(0.22, 0.20, 0.32), true)
+
+			# Vertical glowing stair/lift ladder piercing ceiling if stairs_up!
+			if bool(nd["stairs_up"]):
+				var sx := r.position.x + 92.0
+				var stair_col := Color(1.0, 0.90, 0.34) if (is_cur and ("f%d_c%d" % [fnum + 1, col]) in avail) else Color(0.36, 0.88, 1.0, 0.85)
+				draw_rect(Rect2(sx - 12, r.position.y - 18, 24, 52), Color(0.06, 0.12, 0.20, 0.88), true)
+				draw_line(Vector2(sx - 10, r.position.y - 18), Vector2(sx - 10, r.position.y + 34), stair_col, 3.0)
+				draw_line(Vector2(sx + 10, r.position.y - 18), Vector2(sx + 10, r.position.y + 34), stair_col, 3.0)
+				for ry in range(int(r.position.y) - 12, int(r.position.y) + 32, 9):
+					draw_line(Vector2(sx - 10, ry), Vector2(sx + 10, ry), stair_col, 2.0)
+
+			# Highlight border for current / reachable rooms
+			if is_cur:
+				draw_rect(r.grow(-2.0), Color(0.42, 0.98, 0.72, 0.9), false, 3.0)
+			elif is_avail:
+				draw_rect(r.grow(-2.0), Color(1.0, 0.90, 0.34, 0.65 + 0.3 * pulse), false, 3.0)
+
+	func _draw_room_decor(r: Rect2, ntype: int, is_start: bool) -> void:
+		if is_start:
+			# Lobby crimson carpet + twin torches
+			draw_rect(Rect2(r.position.x + 14, r.end.y - 16, r.size.x - 28, 6), Color(0.75, 0.14, 0.22), true)
+			draw_circle(Vector2(r.position.x + 28, r.position.y + 32), 6.0, Color(1.0, 0.72, 0.22, 0.85))
+			draw_circle(Vector2(r.end.x - 28, r.position.y + 32), 6.0, Color(1.0, 0.72, 0.22, 0.85))
+		elif ntype == GameTypes.MapNodeType.REST:
+			# Flickering campfire in left-middle corner
+			var fx := r.position.x + 42.0
+			var fy := r.end.y - 14.0
+			draw_rect(Rect2(fx - 12, fy - 4, 24, 5), Color(0.45, 0.25, 0.12), true)
+			draw_circle(Vector2(fx, fy - 12), 11.0, Color(1.0, 0.45, 0.14, 0.8))
+			draw_circle(Vector2(fx, fy - 14), 6.0, Color(1.0, 0.90, 0.40, 0.95))
+		elif ntype == GameTypes.MapNodeType.SHOP:
+			# Warm golden shop awning & lantern
+			draw_rect(Rect2(r.position.x + 14, r.position.y + 10, 74, 10), Color(0.88, 0.62, 0.20), true)
+			draw_rect(Rect2(r.position.x + 18, r.end.y - 32, 64, 22), Color(0.32, 0.20, 0.12), true)
+		elif ntype == GameTypes.MapNodeType.BATTLE or ntype == GameTypes.MapNodeType.ELITE:
+			# Stage velvet curtains & neon ceiling strip
+			draw_rect(Rect2(r.position.x + 10, r.position.y + 8, 18, r.size.y - 18), Color(0.42, 0.08, 0.16, 0.75), true)
+			var strip_col := Color(1.0, 0.24, 0.42) if ntype == GameTypes.MapNodeType.ELITE else Color(0.32, 0.78, 1.0)
+			draw_line(Vector2(r.position.x + 28, r.position.y + 12), Vector2(r.end.x - 28, r.position.y + 12), strip_col, 2.5)
+		elif ntype == GameTypes.MapNodeType.EVENT:
+			# Gothic stained-glass purple arch window
+			draw_rect(Rect2(r.position.x + 26, r.position.y + 20, 34, 52), Color(0.54, 0.24, 0.88, 0.45), true)
+			draw_rect(Rect2(r.position.x + 26, r.position.y + 20, 34, 52), Color(0.84, 0.56, 1.0, 0.75), false, 2.0)
 
 
 class _TowerHeroMarker extends Control:
@@ -654,7 +809,7 @@ class _TowerHeroMarker extends Control:
 	var _phase: float = 0.0
 
 	func _init() -> void:
-		size = Vector2(110, 100)
+		size = Vector2(96, 86)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _ready() -> void:
@@ -662,8 +817,8 @@ class _TowerHeroMarker extends Control:
 		_sup_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_sup_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_sup_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_sup_spr.size = Vector2(46, 48)
-		_sup_spr.position = Vector2(4, 2)
+		_sup_spr.size = Vector2(40, 42)
+		_sup_spr.position = Vector2(2, 2)
 		_sup_spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_sup_spr)
 
@@ -671,8 +826,8 @@ class _TowerHeroMarker extends Control:
 		_hero_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_hero_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_hero_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_hero_spr.size = Vector2(76, 82)
-		_hero_spr.position = Vector2(28, 12)
+		_hero_spr.size = Vector2(68, 74)
+		_hero_spr.position = Vector2(24, 8)
 		_hero_spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_hero_spr)
 
@@ -689,13 +844,13 @@ class _TowerHeroMarker extends Control:
 		var dest := target_pos - size * 0.5
 		if animate:
 			var tw := create_tween()
-			tw.tween_property(self, "position", dest, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(self, "position", dest, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		else:
 			position = dest
 
 	func _process(delta: float) -> void:
 		_phase += delta * 3.4
 		if _sup_spr != null:
-			_sup_spr.position.y = 2.0 + sin(_phase) * 4.5
+			_sup_spr.position.y = 2.0 + sin(_phase) * 4.0
 		if _hero_spr != null:
-			_hero_spr.position.y = 12.0 + sin(_phase * 0.8 + 1.2) * 2.0
+			_hero_spr.position.y = 8.0 + sin(_phase * 0.8 + 1.2) * 2.0

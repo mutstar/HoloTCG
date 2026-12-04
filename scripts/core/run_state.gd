@@ -16,8 +16,10 @@ var master_deck: Array = []         # Array[CardData]
 var relics: Array = []              # Array[RelicData]
 
 var map_nodes: Dictionary = {}      # node_id -> Dictionary
-var floors: Array = []              # Array[Array[String]] (floors 1..5)
-var current_node_id: String = "f1_c1"
+var floors: Array = []              # Array[Array[String]] (floors 1..6)
+var floor_spans: Array = []         # Array[Vector2i(start_col, end_col)]
+var current_node_id: String = "f1_c2"
+var boss_node_id: String = ""
 var rooms_explored: int = 0
 var alert_level: int = 0            # Increases slightly after 4 rooms explored
 var run_cleared: bool = false
@@ -53,7 +55,9 @@ func start_run(p_main: MemberData, p_supporters: Array) -> void:
 	var gen := ZoneMapGenerator.generate_zone1_map(rng)
 	map_nodes = gen["nodes"]
 	floors = gen["floors"]
+	floor_spans = gen["spans"]
 	current_node_id = String(gen["start_node_id"])
+	boss_node_id = String(gen["boss_node_id"])
 
 
 func get_supporter() -> MemberData:
@@ -85,7 +89,7 @@ func grant_random_relic() -> RelicData:
 	return picked
 
 
-# In the 5-story tower cutaway, player can move LEFT/RIGHT along hallways or UP/DOWN staircases!
+# In the procedural 6-story tower cutaway, player can move LEFT/RIGHT along hallways or UP/DOWN staircases!
 func get_available_next_node_ids() -> Array:
 	if run_cleared or run_failed:
 		return []

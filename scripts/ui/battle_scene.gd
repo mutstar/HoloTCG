@@ -448,8 +448,14 @@ func _refresh_highlights_and_preview() -> void:
 
 	match input_state:
 		InputState.IDLE:
-			_prompt_label.text = "카드를 클릭해 바로 사용하거나(에너지 0일 땐 ⚡과로 +20 강제 발동!), 캐릭터를 클릭해 [무료 1칸 스텝]하세요."
+			_prompt_label.text = "카드를 클릭해 사용하거나, 캐릭터 클릭 [무료 스텝]으로 빨간 '!' · 💡 천장 조명 낙하(18 피해)를 피하고 적을 밀어 넣으세요!"
 			_preview_panel.visible = false
+			if hovered_side == GameTypes.Side.ALLY or hovered_side == GameTypes.Side.ENEMY:
+				if engine.grid.has_falling_light(hovered_side, hovered_pos):
+					_preview_panel.visible = true
+					_preview_title.text = "💡 [구역 기믹] 천장 조명 낙하 예고!"
+					_preview_body.text = "턴 종료 시(적 행동 전!) 이 칸에 조명이 추락해 서 있는 유닛(아군·적 무관)에게 18 피해!"
+					_preview_warn.text = "아군 칸이면 스텝으로 회피! 적군 칸이면 넉백으로 적을 밀어 넣어 일격 처치!"
 			if hovered_side == GameTypes.Side.ENEMY:
 				var e := engine.grid.get_unit_at(GameTypes.Side.ENEMY, hovered_pos)
 				if e != null:
@@ -465,6 +471,8 @@ func _refresh_highlights_and_preview() -> void:
 							GameTypes.get_aoe_name(int(pat.get("aoe_shape", 0))),
 						]
 						_preview_warn.text = "빨간 '!' 예고 타일을 무료 스텝이나 이동 카드로 벗어나면 회피!"
+						if engine.grid.has_falling_light(GameTypes.Side.ENEMY, hovered_pos):
+							_preview_warn.text += "   |   💡 천장 조명 낙하 예정(18 피해)!"
 
 		InputState.FREE_STEP:
 			_prompt_label.text = "[무료 1칸 스텝] 이동할 인접 아군 칸을 클릭하세요. (우클릭 취소)"
@@ -648,6 +656,17 @@ func _on_end_turn_pressed() -> void:
 	var report := engine.end_player_turn()
 	if not report["end_popups"].is_empty():
 		_spawn_popups(report["end_popups"])
+
+	# Into the Breach Falling Stage Light environment impact!
+	if not report["env_popups"].is_empty():
+		if float(report["env_shake"]) > 0.0:
+			_shake_stage(float(report["env_shake"]))
+		_stage_arena.sync_from_engine(engine, true)
+		_spawn_popups(report["env_popups"])
+		for line in report["env_logs"]:
+			_append_log("[color=#ffd166]%s[/color]" % String(line))
+		await get_tree().create_timer(0.45 if not _cutin_overlay.fast_mode else 0.14).timeout
+
 	for r_data in report["end_resolves"]:
 		await _cutin_overlay.play_resolve_cutin(r_data)
 		_refresh_all(true)
@@ -713,7 +732,7 @@ func _show_post_battle_modal() -> void:
 		vbox.add_child(title)
 
 		var sub := Label.new()
-		sub.text = "도달 층수: %d층 / 5층  ·  최종 덱: %d장  ·  보유 유물: %d개" % [
+		sub.text = "도달 층수: %d층 / 6층  ·  최종 덱: %d장  ·  보유 유물: %d개" % [
 			engine.floor_num,
 			engine.run_state.master_deck.size(),
 			engine.run_state.relics.size(),

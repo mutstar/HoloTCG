@@ -5,18 +5,27 @@ const GRID_SIZE := 3
 
 var ally_tiles: Dictionary = {}   # Vector2i -> GameTypes.TileType
 var enemy_tiles: Dictionary = {}  # Vector2i -> GameTypes.TileType
+var falling_lights: Array = []    # Array[{side: int, pos: Vector2i, damage: int}]
 var allies: Array = []            # Array[UnitState]
 var enemies: Array = []           # Array[UnitState]
 
 
-func reset_tiles(p_ally_tiles: Dictionary, p_enemy_tiles: Dictionary) -> void:
+func reset_tiles(p_ally_tiles: Dictionary = {}, p_enemy_tiles: Dictionary = {}) -> void:
 	ally_tiles.clear()
 	enemy_tiles.clear()
+	falling_lights.clear()
 	for c in range(GRID_SIZE):
 		for r in range(GRID_SIZE):
 			var pos := Vector2i(c, r)
 			ally_tiles[pos] = p_ally_tiles.get(pos, GameTypes.TileType.NORMAL)
 			enemy_tiles[pos] = p_enemy_tiles.get(pos, GameTypes.TileType.NORMAL)
+
+
+func has_falling_light(side: int, pos: Vector2i) -> bool:
+	for fl in falling_lights:
+		if int(fl["side"]) == side and fl["pos"] == pos:
+			return true
+	return false
 
 
 static func is_valid_cell(pos: Vector2i) -> bool:

@@ -656,8 +656,8 @@ static func create_event_pool() -> Array:
 static func create_encounter(node_type: int, floor_num: int, rng: RandomNumberGenerator) -> Dictionary:
 	if node_type == GameTypes.MapNodeType.BOSS:
 		return {
-			"title": "5층 옥상 BOSS — 폭주 홀로그램 「네온 오버로드」",
-			"subtitle": "타워 옥상 최종 보스! 넉백·스포트라이트·짝꿍 서포터를 총동원하라!",
+			"title": "6층 옥상 BOSS — 폭주 홀로그램 「네온 오버로드」",
+			"subtitle": "타워 옥상 최종 보스! 매 턴 떨어지는 천장 조명(18 피해)에 적을 밀어 넣어라!",
 			"gold_reward": 120,
 			"ally_tiles": {
 				Vector2i(0, 1): GameTypes.TileType.SPOTLIGHT,

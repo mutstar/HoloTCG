@@ -168,6 +168,7 @@ func sync_from_engine(engine: BattleEngine, animate_moves: bool = true) -> void:
 				var st: Dictionary = tile_states[key]
 				st["tile_type"] = engine.grid.get_tile_type(side, pos)
 				st["danger"] = (side == GameTypes.Side.ALLY and telegraphed.has(pos))
+				st["falling_light"] = engine.grid.has_falling_light(side, pos)
 				st["occupied"] = (engine.grid.get_unit_at(side, pos) != null)
 
 	var active_uids: Dictionary = {}
@@ -459,6 +460,11 @@ class _FloorCanvas extends Control:
 				border = Color(1.0, 0.45, 0.16, 0.95)
 				bw = 3.0
 
+			if bool(st.get("falling_light", false)):
+				fill = fill.lerp(Color(0.58, 0.36, 0.06, 0.88), 0.42 + 0.16 * pulse)
+				border = Color(1.0, 0.84, 0.22, 1.0)
+				bw = 4.0
+
 			if bool(st["danger"]):
 				fill = fill.lerp(Color(0.52, 0.07, 0.14, 0.88), 0.42 + 0.18 * pulse)
 				border = Color(1.0, 0.22, 0.30, 0.92 + 0.08 * pulse)
@@ -533,6 +539,16 @@ class _FloorCanvas extends Control:
 				draw_rect(Rect2(center.x - 5, center.y - 26, 10, 30), exc_col, true)
 				draw_rect(Rect2(center.x - 5, center.y + 10, 10, 10), exc_col, true)
 
+			# Into the Breach style target reticle for Falling Overhead Stage Light!
+			if bool(st.get("falling_light", false)):
+				var ret_col := Color(1.0, 0.88, 0.22, 0.82 + 0.18 * pulse)
+				draw_set_transform(center, 0.0, Vector2(1.0, 0.48))
+				draw_arc(Vector2.ZERO, 36.0, 0.0, TAU, 24, ret_col, 3.0, false)
+				draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 20, Color(1.0, 0.48, 0.14, 0.9), 2.5, false)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				draw_line(center + Vector2(-42, 0), center + Vector2(42, 0), ret_col, 2.0)
+				draw_line(center + Vector2(0, -20), center + Vector2(0, 20), ret_col, 2.0)
+
 	func _draw_pixel_flame(pos: Vector2, sc: float) -> void:
 		draw_rect(Rect2(pos.x - 10 * sc, pos.y - 8 * sc, 20 * sc, 16 * sc), Color(1.0, 0.36, 0.10, 0.85), true)
 		draw_rect(Rect2(pos.x - 6 * sc, pos.y - 18 * sc, 12 * sc, 14 * sc), Color(1.0, 0.65, 0.14, 0.90), true)
@@ -549,25 +565,55 @@ class _SpotlightBeamLayer extends Control:
 		var pulse := 0.5 + 0.5 * sin(anim_time * 3.0)
 		for key in arena.tile_geom.keys():
 			var st: Dictionary = arena.tile_states[key]
-			if int(st["tile_type"]) != GameTypes.TileType.SPOTLIGHT:
-				continue
 			var geom: Dictionary = arena.tile_geom[key]
 			var center: Vector2 = geom["center"]
-			var half_w := float(geom["width"]) * 0.34
-			var top_w := half_w * 0.52
 
-			var outer := PackedVector2Array([
-				Vector2(center.x - top_w, 0.0),
-				Vector2(center.x + top_w, 0.0),
-				Vector2(center.x + half_w, center.y + 12.0),
-				Vector2(center.x - half_w, center.y + 12.0),
-			])
-			draw_colored_polygon(outer, Color(1.0, 0.32, 0.78, 0.11 + 0.03 * pulse))
+			# 1. Roaming Spotlight volumetric overhead beam
+			if int(st["tile_type"]) == GameTypes.TileType.SPOTLIGHT:
+				var half_w := float(geom["width"]) * 0.34
+				var top_w := half_w * 0.52
+				var outer := PackedVector2Array([
+					Vector2(center.x - top_w, 0.0),
+					Vector2(center.x + top_w, 0.0),
+					Vector2(center.x + half_w, center.y + 12.0),
+					Vector2(center.x - half_w, center.y + 12.0),
+				])
+				draw_colored_polygon(outer, Color(1.0, 0.32, 0.78, 0.11 + 0.03 * pulse))
+				var inner := PackedVector2Array([
+					Vector2(center.x - top_w * 0.55, 0.0),
+					Vector2(center.x + top_w * 0.55, 0.0),
+					Vector2(center.x + half_w * 0.55, center.y + 8.0),
+					Vector2(center.x - half_w * 0.55, center.y + 8.0),
+				])
+				draw_colored_polygon(inner, Color(1.0, 0.92, 0.48, 0.14 + 0.04 * pulse))
 
-			var inner := PackedVector2Array([
-				Vector2(center.x - top_w * 0.55, 0.0),
-				Vector2(center.x + top_w * 0.55, 0.0),
-				Vector2(center.x + half_w * 0.55, center.y + 8.0),
-				Vector2(center.x - half_w * 0.55, center.y + 8.0),
-			])
-			draw_colored_polygon(inner, Color(1.0, 0.92, 0.48, 0.14 + 0.04 * pulse))
+			# 2. Into the Breach style dangling overhead stage light rig about to crash!
+			if bool(st.get("falling_light", false)):
+				var sway := sin(anim_time * 7.5 + center.x) * 7.0
+				var rig_y := 64.0
+				var rig_pos := Vector2(center.x + sway, rig_y)
+				# Sparking snapping cable from ceiling
+				draw_line(Vector2(center.x, 0.0), rig_pos, Color(0.65, 0.68, 0.78, 0.85), 2.0)
+				# Metallic pixel stage spotlight canister + instant Into-the-Breach '18 피해' badge!
+				draw_rect(Rect2(rig_pos.x - 18, rig_pos.y - 10, 36, 20), Color(0.24, 0.22, 0.32), true)
+				draw_rect(Rect2(rig_pos.x - 18, rig_pos.y - 10, 36, 20), Color(1.0, 0.84, 0.24), false, 2.5)
+				draw_rect(Rect2(rig_pos.x - 12, rig_pos.y + 8, 24, 7), Color(1.0, 0.95, 0.45), true)
+				var is_ally_light: bool = (int(st["side"]) == GameTypes.Side.ALLY)
+				var badge_x := (rig_pos.x - 88.0) if is_ally_light else (rig_pos.x + 22.0)
+				var badge_rect := Rect2(badge_x, rig_pos.y - 11, 66, 22)
+				draw_rect(badge_rect, Color(0.10, 0.08, 0.16, 0.92), true)
+				draw_rect(badge_rect, Color(1.0, 0.84, 0.24, 0.95), false, 2.0)
+				var fnt: Font = get_theme_default_font()
+				if fnt != null:
+					draw_string(fnt, Vector2(badge_rect.position.x + 6, badge_rect.position.y + 15), "💡18피해", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.92, 0.42))
+				# Dashed amber trajectory line + downward falling warning chevrons!
+				var drop_phase := fmod(anim_time * 90.0, 34.0)
+				for k in range(3):
+					var cy := rig_y + 28.0 + float(k) * 44.0 + drop_phase * 0.6
+					if cy < center.y - 26.0:
+						var chev := PackedVector2Array([
+							Vector2(center.x - 11, cy),
+							Vector2(center.x + 11, cy),
+							Vector2(center.x, cy + 12),
+						])
+						draw_colored_polygon(chev, Color(1.0, 0.78, 0.18, 0.75))
