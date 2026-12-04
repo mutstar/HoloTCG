@@ -4,10 +4,12 @@ extends Control
 signal battle_node_selected(node_id: String, node_type: int, floor_num: int)
 signal new_run_requested()
 
-const ROOM_W := 272.0
+const ROOM_W := 268.0
 const ROOM_H := 112.0
-const TOWER_LEFT := 120.0   # 5 cols * 272 = 1360 -> centered inside 1600px!
-const TOWER_BOTTOM := 760.0 # Inside 796px tower area
+const TOWER_LEFT := 172.0    # Left margin for 1F..10F elevation ruler; 172 + 5*268 = 1512
+const TOWER_BOTTOM := 1270.0 # 150px rooftop sky headroom + 10 floors * 112px = 1270
+const CANVAS_W := 1580.0
+const CANVAS_H := 1340.0     # 1270 + 70px obsidian courtyard base
 
 var run_state: RunState = null
 
@@ -17,11 +19,15 @@ var _gold_label: Label
 var _alert_label: Label
 var _relic_box: HBoxContainer
 var _deck_btn: Button
+var _tower_scroll: ScrollContainer
 var _tower_area: Control
 var _tower_canvas: _ProceduralTowerCanvas
 var _hero_marker: _TowerHeroMarker
+var _focus_hero_btn: Button
 var _room_widgets: Dictionary = {}
 var _modal_layer: Control
+var _scroll_tween: Tween = null
+var _scroll_request_id: int = 0
 
 
 func _ready() -> void:
@@ -89,18 +95,26 @@ func _build_ui() -> void:
 	reset_btn.pressed.connect(func() -> void: new_run_requested.emit())
 	hb.add_child(reset_btn)
 
-	# 2. PROCEDURAL 6-STORY TOWER CUTAWAY AREA (y: 58..854, height 796px)
+	# 2. SCROLLABLE PROCEDURAL 10-STORY TOWER CUTAWAY AREA (y: 58..854, viewport 796px)
+	_tower_scroll = ScrollContainer.new()
+	_tower_scroll.anchor_left = 0.0
+	_tower_scroll.anchor_right = 1.0
+	_tower_scroll.anchor_top = 0.0
+	_tower_scroll.anchor_bottom = 1.0
+	_tower_scroll.offset_top = 58.0
+	_tower_scroll.offset_bottom = -46.0
+	_tower_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tower_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	add_child(_tower_scroll)
+
 	_tower_area = Control.new()
-	_tower_area.anchor_left = 0.0
-	_tower_area.anchor_right = 1.0
-	_tower_area.anchor_top = 0.0
-	_tower_area.anchor_bottom = 1.0
-	_tower_area.offset_top = 58.0
-	_tower_area.offset_bottom = -46.0
-	add_child(_tower_area)
+	_tower_area.custom_minimum_size = Vector2(CANVAS_W, CANVAS_H)
+	_tower_area.size = Vector2(CANVAS_W, CANVAS_H)
+	_tower_scroll.add_child(_tower_area)
 
 	_tower_canvas = _ProceduralTowerCanvas.new()
-	_tower_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tower_canvas.custom_minimum_size = Vector2(CANVAS_W, CANVAS_H)
+	_tower_canvas.size = Vector2(CANVAS_W, CANVAS_H)
 	_tower_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tower_area.add_child(_tower_canvas)
 
@@ -108,22 +122,41 @@ func _build_ui() -> void:
 	_hero_marker.z_index = 25
 	_tower_area.add_child(_hero_marker)
 
-	# 3. BOTTOM GUIDE BAR (46px)
+	# 3. BOTTOM GUIDE BAR (46px) with quick camera scroll controls
 	var legend := PanelContainer.new()
 	legend.anchor_left = 0.0
 	legend.anchor_right = 1.0
 	legend.anchor_top = 1.0
 	legend.anchor_bottom = 1.0
 	legend.offset_top = -46.0
-	legend.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.05, 0.04, 0.10, 0.96), Color(0.36, 0.30, 0.56, 0.85), 2, 0, 14, 6))
+	legend.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.05, 0.04, 0.10, 0.96), Color(0.36, 0.30, 0.56, 0.85), 2, 0, 14, 4))
 	add_child(legend)
 
+	var leg_hb := HBoxContainer.new()
+	leg_hb.add_theme_constant_override("separation", 10)
+	legend.add_child(leg_hb)
+
 	var leg_lbl := Label.new()
-	leg_lbl.text = "🏰 절차적 생성 고딕 콘서트 타워: 매 판 건물 구조가 랜덤 생성! 빛나는 인접 방을 클릭해 좌/우 복도 · 위/아래 계단으로 6층 옥상 👑 보스까지 등반하세요!"
-	leg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	leg_lbl.text = "🏰 10층 절차적 고딕 콘서트 타워: 마우스 휠로 전 층 탐색! 좌/우 복도 · 위/아래 계단으로 10층 옥상 👑 보스까지 등반하세요!"
+	leg_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	leg_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	leg_lbl.add_theme_font_size_override("font_size", 13)
 	leg_lbl.add_theme_color_override("font_color", Color(0.92, 0.90, 0.98))
-	legend.add_child(leg_lbl)
+	leg_hb.add_child(leg_lbl)
+
+	var roof_btn := Button.new()
+	roof_btn.text = "▲ 10층 옥상 보기"
+	roof_btn.custom_minimum_size = Vector2(138, 32)
+	roof_btn.add_theme_font_size_override("font_size", 12)
+	roof_btn.pressed.connect(func() -> void: scroll_to_top(true))
+	leg_hb.add_child(roof_btn)
+
+	_focus_hero_btn = Button.new()
+	_focus_hero_btn.text = "📍 현재 층 (1층)"
+	_focus_hero_btn.custom_minimum_size = Vector2(136, 32)
+	_focus_hero_btn.add_theme_font_size_override("font_size", 12)
+	_focus_hero_btn.pressed.connect(func() -> void: scroll_to_current_room(true))
+	leg_hb.add_child(_focus_hero_btn)
 
 	# 4. MODAL LAYER
 	_modal_layer = Control.new()
@@ -257,7 +290,50 @@ func refresh_map(animate_hero: bool = true) -> void:
 
 	_hero_marker.setup_duo(run_state.main_member, sup)
 	var cur_r: Rect2 = rects[run_state.current_node_id]
-	_hero_marker.move_to_room(Vector2(cur_r.position.x + 58.0, cur_r.position.y + cur_r.size.y * 0.52), animate_hero)
+	_hero_marker.move_to_room(Vector2(cur_r.position.x + 56.0, cur_r.position.y + cur_r.size.y * 0.52), animate_hero)
+
+	if _focus_hero_btn != null:
+		_focus_hero_btn.text = "📍 현재 층 (%d층)" % cur_floor
+	scroll_to_current_room(animate_hero)
+
+
+func scroll_to_top(animate: bool = true) -> void:
+	_set_scroll_target(0, animate)
+
+
+func scroll_to_current_room(animate: bool = true) -> void:
+	if run_state == null or not run_state.map_nodes.has(run_state.current_node_id):
+		return
+	var cur_nd: Dictionary = run_state.map_nodes[run_state.current_node_id]
+	var r: Rect2 = get_room_rect(int(cur_nd["floor"]), int(cur_nd["col"]))
+	var view_h := _tower_scroll.size.y if _tower_scroll.size.y > 100.0 else 796.0
+	var max_scroll := maxi(0, int(CANVAS_H - view_h))
+	var target_y := clampi(int(r.position.y + r.size.y * 0.5 - view_h * 0.54), 0, max_scroll)
+	_set_scroll_target(target_y, animate)
+
+
+func _set_scroll_target(target_y: int, animate: bool) -> void:
+	if _tower_scroll == null:
+		return
+	_scroll_request_id += 1
+	var req_id := _scroll_request_id
+	if _scroll_tween != null and _scroll_tween.is_running():
+		_scroll_tween.kill()
+	if animate:
+		_scroll_tween = create_tween()
+		_scroll_tween.tween_property(_tower_scroll, "scroll_vertical", target_y, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	else:
+		_tower_scroll.scroll_vertical = target_y
+		_apply_scroll_after_layout(target_y, req_id)
+
+
+func _apply_scroll_after_layout(target_y: int, req_id: int) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if req_id == _scroll_request_id and _tower_scroll != null:
+		_tower_scroll.scroll_vertical = target_y
 
 
 func _on_room_clicked(node_id: String) -> void:
@@ -605,13 +681,20 @@ class _ProceduralTowerCanvas extends Control:
 	var current_id: String = ""
 	var avail: Array = []
 	var stars: Array = []
+	var skyline: Array = []
 	var anim_t: float = 0.0
 
 	func _ready() -> void:
 		var sr := RandomNumberGenerator.new()
 		sr.seed = 333071
-		for _i in range(95):
-			stars.append(Vector3(sr.randf_range(10.0, 1590.0), sr.randf_range(8.0, 620.0), sr.randf_range(1.5, 3.2)))
+		for _i in range(180):
+			stars.append(Vector3(sr.randf_range(10.0, CANVAS_W - 10.0), sr.randf_range(10.0, TOWER_BOTTOM - 60.0), sr.randf_range(1.5, 3.2)))
+		var sx := 0.0
+		while sx < CANVAS_W:
+			var bw := sr.randf_range(38.0, 96.0)
+			var bh := sr.randf_range(42.0, 145.0)
+			skyline.append(Vector3(sx, bw, bh))
+			sx += bw - 4.0
 
 	func _process(delta: float) -> void:
 		anim_t += delta
@@ -628,26 +711,69 @@ class _ProceduralTowerCanvas extends Control:
 		return nodes.has("f%d_c%d" % [floor_num, col])
 
 	func _draw() -> void:
-		var W := size.x if size.x > 10.0 else 1600.0
-		var H := size.y if size.y > 10.0 else 796.0
+		var W := size.x if size.x > 10.0 else CANVAS_W
+		var H := size.y if size.y > 10.0 else CANVAS_H
 
-		# 1. Starry gothic twilight sky gradient
-		for band in range(10):
-			var t := float(band) / 10.0
-			var col := Color(0.04, 0.03, 0.10).lerp(Color(0.11, 0.07, 0.21), t)
-			draw_rect(Rect2(0, t * H, W, H * 0.11), col, true)
+		# 1. Tall starry gothic twilight sky gradient across all 10 stories
+		for band in range(14):
+			var t := float(band) / 14.0
+			var col := Color(0.035, 0.025, 0.09).lerp(Color(0.12, 0.075, 0.23), t)
+			draw_rect(Rect2(0, t * H, W, H / 13.0), col, true)
 
-		# Moon placed in open sky (flips to top-left if 6F rooftop occupies right side!) + twinkling stars
-		var moon_x := 170.0 if (_has_coord(6, 4) or _has_coord(6, 3)) else 1420.0
-		draw_circle(Vector2(moon_x, 74), 34.0, Color(0.96, 0.92, 0.72, 0.92))
-		draw_circle(Vector2(moon_x + 12.0, 68), 29.0, Color(0.05, 0.04, 0.12, 1.0))
+		# Crescent moon placed in open sky beside the 10F rooftop! + twinkling stars
+		var moon_x := 250.0 if (_has_coord(10, 4) or _has_coord(10, 3)) else 1420.0
+		draw_circle(Vector2(moon_x, 78), 36.0, Color(0.96, 0.92, 0.72, 0.92))
+		draw_circle(Vector2(moon_x + 13.0, 71), 31.0, Color(0.04, 0.03, 0.10, 1.0))
 		for s in stars:
 			var twk := 0.55 + 0.45 * sin(anim_t * 2.5 + s.x)
 			draw_rect(Rect2(s.x, s.y, s.z, s.z), Color(0.88, 0.86, 1.0, 0.45 * twk), true)
 
+		# Distant nocturnal neon city silhouette anchored at TOWER_BOTTOM
+		for bld in skyline:
+			var bx: float = bld.x
+			var bw: float = bld.y
+			var bh: float = bld.z
+			draw_rect(Rect2(bx, TOWER_BOTTOM - bh, bw, bh), Color(0.06, 0.045, 0.12, 0.82), true)
+			draw_line(Vector2(bx, TOWER_BOTTOM - bh), Vector2(bx + bw, TOWER_BOTTOM - bh), Color(0.24, 0.18, 0.40, 0.55), 1.5)
+
 		# Ground obsidian courtyard base
-		draw_rect(Rect2(0, 760, W, H - 760), Color(0.05, 0.04, 0.09), true)
-		draw_line(Vector2(0, 760), Vector2(W, 760), Color(0.32, 0.26, 0.48), 3.0)
+		draw_rect(Rect2(0, TOWER_BOTTOM, W, H - TOWER_BOTTOM), Color(0.045, 0.038, 0.085), true)
+		draw_line(Vector2(0, TOWER_BOTTOM), Vector2(W, TOWER_BOTTOM), Color(0.36, 0.30, 0.54), 3.0)
+
+		# 1b. Left-side 1F..10F Floor Elevation Ruler!
+		var cur_floor_num: int = int(nodes[current_id]["floor"]) if nodes.has(current_id) else 1
+		var short_names := [
+			"타워 로비",
+			"리허설 홀",
+			"음향 통제실",
+			"백스테이지",
+			"★ 미드 스테이지",
+			"VIP 라운지",
+			"조명 캣워크",
+			"스카이 브릿지",
+			"최상층 대기실",
+			"👑 옥상 보스",
+		]
+		var fnt: Font = get_theme_default_font()
+		draw_line(Vector2(150, TOWER_BOTTOM - 10.0 * ROOM_H), Vector2(150, TOWER_BOTTOM), Color(0.32, 0.28, 0.52, 0.55), 2.0)
+		for fnum in range(1, ZoneMapGenerator.FLOORS_COUNT + 1):
+			var fy := TOWER_BOTTOM - float(fnum) * ROOM_H
+			var mid_y := fy + ROOM_H * 0.5
+			var is_cf: bool = (fnum == cur_floor_num)
+			var is_boss_f: bool = (fnum == ZoneMapGenerator.FLOORS_COUNT)
+			var is_mid_f: bool = (fnum == 5)
+			var pill_bg := Color(0.10, 0.26, 0.24, 0.92) if is_cf else (Color(0.24, 0.08, 0.22, 0.88) if is_boss_f else Color(0.07, 0.06, 0.14, 0.82))
+			var pill_brd := Color(0.45, 0.98, 0.74) if is_cf else (Color(1.0, 0.34, 0.74) if is_boss_f else (Color(1.0, 0.82, 0.34, 0.78) if is_mid_f else Color(0.35, 0.32, 0.52, 0.7)))
+			var pill := Rect2(14, mid_y - 25, 128, 50)
+			draw_rect(pill, pill_bg, true)
+			draw_rect(pill, pill_brd, false, 2.0 if (is_cf or is_boss_f) else 1.5)
+			draw_line(Vector2(142, mid_y), Vector2(166, mid_y), pill_brd, 2.0 if is_cf else 1.0)
+			if fnt != null:
+				var f_lbl := "%dF%s" % [fnum, "  ◀ 현재" if is_cf else ""]
+				var f_col := Color(0.55, 1.0, 0.82) if is_cf else (Color(1.0, 0.52, 0.82) if is_boss_f else Color(0.88, 0.90, 0.98))
+				draw_string(fnt, Vector2(22, mid_y - 4), f_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, f_col)
+				var s_col := Color(0.95, 0.92, 0.76) if (is_cf or is_mid_f or is_boss_f) else Color(0.66, 0.68, 0.80)
+				draw_string(fnt, Vector2(22, mid_y + 15), short_names[fnum - 1], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, s_col)
 
 		# 2. First draw dramatic rooftop spotlight beams shooting into night sky for exposed roofs!
 		var pulse := 0.5 + 0.5 * sin(anim_t * 3.0)
@@ -777,30 +903,45 @@ class _ProceduralTowerCanvas extends Control:
 
 	func _draw_room_decor(r: Rect2, ntype: int, is_start: bool) -> void:
 		if is_start:
-			# Lobby crimson carpet + twin torches
+			# Lobby crimson carpet + twin torches + warm halo
 			draw_rect(Rect2(r.position.x + 14, r.end.y - 16, r.size.x - 28, 6), Color(0.75, 0.14, 0.22), true)
-			draw_circle(Vector2(r.position.x + 28, r.position.y + 32), 6.0, Color(1.0, 0.72, 0.22, 0.85))
-			draw_circle(Vector2(r.end.x - 28, r.position.y + 32), 6.0, Color(1.0, 0.72, 0.22, 0.85))
+			draw_circle(Vector2(r.position.x + 28, r.position.y + 32), 14.0, Color(1.0, 0.65, 0.18, 0.18))
+			draw_circle(Vector2(r.position.x + 28, r.position.y + 32), 6.0, Color(1.0, 0.78, 0.28, 0.90))
+			draw_circle(Vector2(r.end.x - 28, r.position.y + 32), 14.0, Color(1.0, 0.65, 0.18, 0.18))
+			draw_circle(Vector2(r.end.x - 28, r.position.y + 32), 6.0, Color(1.0, 0.78, 0.28, 0.90))
 		elif ntype == GameTypes.MapNodeType.REST:
-			# Flickering campfire in left-middle corner
+			# Flickering campfire with warm amber glow
 			var fx := r.position.x + 42.0
 			var fy := r.end.y - 14.0
+			draw_circle(Vector2(fx, fy - 14), 26.0, Color(1.0, 0.45, 0.12, 0.16))
 			draw_rect(Rect2(fx - 12, fy - 4, 24, 5), Color(0.45, 0.25, 0.12), true)
-			draw_circle(Vector2(fx, fy - 12), 11.0, Color(1.0, 0.45, 0.14, 0.8))
-			draw_circle(Vector2(fx, fy - 14), 6.0, Color(1.0, 0.90, 0.40, 0.95))
+			draw_circle(Vector2(fx, fy - 12), 11.0, Color(1.0, 0.45, 0.14, 0.85))
+			draw_circle(Vector2(fx, fy - 14), 6.0, Color(1.0, 0.92, 0.42, 0.95))
 		elif ntype == GameTypes.MapNodeType.SHOP:
-			# Warm golden shop awning & lantern
+			# Warm golden shop awning, counter & glowing merch bottles
 			draw_rect(Rect2(r.position.x + 14, r.position.y + 10, 74, 10), Color(0.88, 0.62, 0.20), true)
 			draw_rect(Rect2(r.position.x + 18, r.end.y - 32, 64, 22), Color(0.32, 0.20, 0.12), true)
+			draw_rect(Rect2(r.position.x + 26, r.end.y - 42, 8, 10), Color(0.42, 0.92, 1.0, 0.85), true)
+			draw_rect(Rect2(r.position.x + 42, r.end.y - 44, 8, 12), Color(1.0, 0.42, 0.68, 0.85), true)
+			draw_rect(Rect2(r.position.x + 58, r.end.y - 40, 8, 8), Color(1.0, 0.86, 0.28, 0.85), true)
 		elif ntype == GameTypes.MapNodeType.BATTLE or ntype == GameTypes.MapNodeType.ELITE:
-			# Stage velvet curtains & neon ceiling strip
+			# Stage velvet curtains, neon ceiling strip & twin mini overhead stage lamps
 			draw_rect(Rect2(r.position.x + 10, r.position.y + 8, 18, r.size.y - 18), Color(0.42, 0.08, 0.16, 0.75), true)
 			var strip_col := Color(1.0, 0.24, 0.42) if ntype == GameTypes.MapNodeType.ELITE else Color(0.32, 0.78, 1.0)
 			draw_line(Vector2(r.position.x + 28, r.position.y + 12), Vector2(r.end.x - 28, r.position.y + 12), strip_col, 2.5)
+			draw_rect(Rect2(r.position.x + 46, r.position.y + 13, 12, 7), Color(0.24, 0.22, 0.34), true)
+			draw_rect(Rect2(r.position.x + 48, r.position.y + 20, 8, 3), Color(1.0, 0.90, 0.45, 0.85), true)
 		elif ntype == GameTypes.MapNodeType.EVENT:
-			# Gothic stained-glass purple arch window
+			# Gothic stained-glass purple arch window with mullion cross
 			draw_rect(Rect2(r.position.x + 26, r.position.y + 20, 34, 52), Color(0.54, 0.24, 0.88, 0.45), true)
 			draw_rect(Rect2(r.position.x + 26, r.position.y + 20, 34, 52), Color(0.84, 0.56, 1.0, 0.75), false, 2.0)
+			draw_line(Vector2(r.position.x + 43, r.position.y + 20), Vector2(r.position.x + 43, r.position.y + 72), Color(0.84, 0.56, 1.0, 0.55), 1.5)
+			draw_line(Vector2(r.position.x + 26, r.position.y + 44), Vector2(r.position.x + 60, r.position.y + 44), Color(0.84, 0.56, 1.0, 0.55), 1.5)
+		elif ntype == GameTypes.MapNodeType.BOSS:
+			# Grand rooftop boss stage velvet drapes + magenta neon floor strip
+			draw_rect(Rect2(r.position.x + 10, r.position.y + 8, 22, r.size.y - 18), Color(0.56, 0.08, 0.30, 0.82), true)
+			draw_rect(Rect2(r.end.x - 32, r.position.y + 8, 22, r.size.y - 18), Color(0.56, 0.08, 0.30, 0.82), true)
+			draw_line(Vector2(r.position.x + 24, r.end.y - 13), Vector2(r.end.x - 24, r.end.y - 13), Color(1.0, 0.28, 0.72, 0.9), 3.0)
 
 
 class _TowerHeroMarker extends Control:

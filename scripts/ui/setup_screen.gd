@@ -55,7 +55,7 @@ func _build_ui() -> void:
 	vbox.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "메인 3기생 1명 + 공중 부유 페이몬 서포터 1명을 편성해 [1구역: 절차적 6층 네온 콘서트 타워]를 등반하세요!"
+	subtitle.text = "메인 3기생 1명 + 공중 부유 페이몬 서포터 1명을 편성해 [1구역: 절차적 10층 네온 콘서트 타워]를 등반하세요!"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 15)
 	subtitle.add_theme_color_override("font_color", Color(0.84, 0.88, 0.98))
@@ -272,7 +272,7 @@ func _refresh_selection() -> void:
 		parts.append("%s ×%d" % [String(k), int(counts[k])])
 
 	_deck_preview_label.text = (
-		"메인: %s  |  짝꿍 페이몬 서포터: %s  |  1구역: 절차적 6층 네온 콘서트 타워\n출발 덱 (%d장): %s"
+		"메인: %s  |  짝꿍 페이몬 서포터: %s  |  1구역: 절차적 10층 네온 콘서트 타워\n출발 덱 (%d장): %s"
 		% [main_m.display_name, sup_m.display_name, deck.size(), " / ".join(parts)]
 	)
 

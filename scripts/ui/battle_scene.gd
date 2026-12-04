@@ -732,7 +732,7 @@ func _show_post_battle_modal() -> void:
 		vbox.add_child(title)
 
 		var sub := Label.new()
-		sub.text = "도달 층수: %d층 / 6층  ·  최종 덱: %d장  ·  보유 유물: %d개" % [
+		sub.text = "도달 층수: %d층 / 10층  ·  최종 덱: %d장  ·  보유 유물: %d개" % [
 			engine.floor_num,
 			engine.run_state.master_deck.size(),
 			engine.run_state.relics.size(),

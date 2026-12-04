@@ -651,28 +651,18 @@ static func create_event_pool() -> Array:
 
 
 # ---------------------------------------------------------------------------
-# ENEMY ENCOUNTERS FOR 7-FLOOR CLIMB
+# ENEMY ENCOUNTERS FOR 10-STORY TOWER CLIMB
 # ---------------------------------------------------------------------------
 static func create_encounter(node_type: int, floor_num: int, rng: RandomNumberGenerator) -> Dictionary:
 	if node_type == GameTypes.MapNodeType.BOSS:
 		return {
-			"title": "6층 옥상 BOSS — 폭주 홀로그램 「네온 오버로드」",
-			"subtitle": "타워 옥상 최종 보스! 매 턴 떨어지는 천장 조명(18 피해)에 적을 밀어 넣어라!",
-			"gold_reward": 120,
-			"ally_tiles": {
-				Vector2i(0, 1): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(1, 0): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(2, 2): GameTypes.TileType.HAZARD,
-			},
-			"enemy_tiles": {
-				Vector2i(0, 0): GameTypes.TileType.HAZARD,
-				Vector2i(0, 2): GameTypes.TileType.HAZARD,
-				Vector2i(2, 1): GameTypes.TileType.SPOTLIGHT,
-			},
+			"title": "10층 옥상 BOSS — 폭주 홀로그램 「네온 오버로드」",
+			"subtitle": "타워 최상층 최종 보스! 매 턴 떨어지는 천장 조명(18 피해)에 적을 밀어 넣어라!",
+			"gold_reward": 140,
 			"enemies": [
 				{"data": _make_neon_boss(), "pos": Vector2i(1, 1)},
-				{"data": _make_fanbot(34), "pos": Vector2i(0, 0)},
-				{"data": _make_anti_shadow(32), "pos": Vector2i(2, 2)},
+				{"data": _make_fanbot(42), "pos": Vector2i(0, 0)},
+				{"data": _make_anti_shadow(38), "pos": Vector2i(2, 2)},
 			],
 		}
 
@@ -680,84 +670,54 @@ static func create_encounter(node_type: int, floor_num: int, rng: RandomNumberGe
 		return {
 			"title": "%d층 ELITE — 무대 가디언 & 악성 쉐도우" % floor_num,
 			"subtitle": "강적 처치 시 대량 골드 + 홀로라이브 유물(굿즈) 획득!",
-			"gold_reward": 70,
-			"ally_tiles": {
-				Vector2i(0, 0): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(1, 1): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(2, 2): GameTypes.TileType.HAZARD,
-			},
-			"enemy_tiles": {
-				Vector2i(0, 1): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(2, 0): GameTypes.TileType.HAZARD,
-				Vector2i(2, 1): GameTypes.TileType.HAZARD,
-			},
+			"gold_reward": 65 + floor_num * 3,
 			"enemies": [
-				{"data": _make_stage_guardian(58 + floor_num * 3), "pos": Vector2i(0, 1)},
-				{"data": _make_anti_shadow(34 + floor_num * 2), "pos": Vector2i(1, 0)},
-				{"data": _make_noise_drone(34 + floor_num * 2), "pos": Vector2i(1, 2)},
+				{"data": _make_stage_guardian(54 + floor_num * 3), "pos": Vector2i(0, 1)},
+				{"data": _make_anti_shadow(30 + floor_num * 2), "pos": Vector2i(1, 0)},
+				{"data": _make_noise_drone(30 + floor_num * 2), "pos": Vector2i(1, 2)},
 			],
 		}
 
-	# Normal battles scale gently with floor_num (1..6)
-	var hp_bonus := (floor_num - 1) * 4
+	# Normal battles scale smoothly across floors 1..10
+	var hp_bonus := (floor_num - 1) * 3
 	var variant := rng.randi_range(0, 2)
-	if floor_num <= 1 or variant == 0:
+	if floor_num <= 2 or variant == 0:
 		return {
 			"title": "%d층 전투 — 네온 무대 팬봇 부대" % floor_num,
-			"subtitle": "스포트라이트(딜 +30% / 스트레스 +5)와 빨간 '!' 예고를 활용해 싸우세요!",
-			"gold_reward": 40 + floor_num * 4,
-			"ally_tiles": {
-				Vector2i(0, 1): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(1, 0): GameTypes.TileType.SPOTLIGHT,
-			},
-			"enemy_tiles": {
-				Vector2i(0, 1): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(2, 2): GameTypes.TileType.HAZARD,
-			},
+			"subtitle": "매 턴 추락하는 천장 조명(18 피해)과 이동 스포트라이트를 활용해 싸우세요!",
+			"gold_reward": 38 + floor_num * 3,
 			"enemies": [
-				{"data": _make_fanbot(32 + hp_bonus), "pos": Vector2i(0, 0)},
-				{"data": _make_noise_drone(30 + hp_bonus), "pos": Vector2i(1, 1)},
-			] if floor_num == 1 else [
-				{"data": _make_fanbot(32 + hp_bonus), "pos": Vector2i(0, 0)},
-				{"data": _make_fanbot(32 + hp_bonus), "pos": Vector2i(0, 2)},
-				{"data": _make_noise_drone(30 + hp_bonus), "pos": Vector2i(1, 1)},
+				{"data": _make_fanbot(30 + hp_bonus), "pos": Vector2i(0, 0)},
+				{"data": _make_noise_drone(28 + hp_bonus), "pos": Vector2i(1, 1)},
+			] if floor_num <= 2 else [
+				{"data": _make_fanbot(30 + hp_bonus), "pos": Vector2i(0, 0)},
+				{"data": _make_fanbot(30 + hp_bonus), "pos": Vector2i(0, 2)},
+				{"data": _make_noise_drone(28 + hp_bonus), "pos": Vector2i(1, 1)},
 			],
 		}
 	elif variant == 1:
 		return {
 			"title": "%d층 전투 — 노이즈 앰프 교란대" % floor_num,
-			"subtitle": "스트레스 공격을 빨간 예고 보고 피해 보세요!",
-			"gold_reward": 44 + floor_num * 4,
-			"ally_tiles": {
-				Vector2i(1, 1): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(2, 0): GameTypes.TileType.HAZARD,
-			},
-			"enemy_tiles": {
-				Vector2i(2, 1): GameTypes.TileType.HAZARD,
-				Vector2i(2, 2): GameTypes.TileType.HAZARD,
-			},
+			"subtitle": "스트레스 공격과 천장 조명 낙하 예고를 보고 자리를 옮기세요!",
+			"gold_reward": 40 + floor_num * 3,
 			"enemies": [
-				{"data": _make_anti_shadow(30 + hp_bonus), "pos": Vector2i(1, 0)},
-				{"data": _make_noise_drone(34 + hp_bonus), "pos": Vector2i(1, 2)},
-				{"data": _make_fanbot(30 + hp_bonus), "pos": Vector2i(0, 1)},
+				{"data": _make_anti_shadow(28 + hp_bonus), "pos": Vector2i(1, 0)},
+				{"data": _make_noise_drone(32 + hp_bonus), "pos": Vector2i(1, 2)},
+				{"data": _make_fanbot(28 + hp_bonus), "pos": Vector2i(0, 1)},
 			],
 		}
 	else:
 		return {
 			"title": "%d층 전투 — 중장갑 무대 경비대" % floor_num,
-			"subtitle": "가디언을 넉백해 뒤쪽 함정 타일로 밀어 넣어 보세요!",
-			"gold_reward": 46 + floor_num * 4,
-			"ally_tiles": {
-				Vector2i(0, 2): GameTypes.TileType.SPOTLIGHT,
-				Vector2i(1, 1): GameTypes.TileType.SPOTLIGHT,
-			},
-			"enemy_tiles": {
-				Vector2i(2, 1): GameTypes.TileType.HAZARD,
-				Vector2i(1, 0): GameTypes.TileType.SPOTLIGHT,
-			},
+			"subtitle": "가디언을 넉백해 천장 조명 낙하 칸으로 밀어 넣어 일격 처치하세요!",
+			"gold_reward": 42 + floor_num * 3,
 			"enemies": [
-				{"data": _make_stage_guardian(46 + hp_bonus), "pos": Vector2i(0, 1)},
-				{"data": _make_noise_drone(30 + hp_bonus), "pos": Vector2i(2, 0)},
+				{"data": _make_stage_guardian(44 + hp_bonus), "pos": Vector2i(0, 1)},
+				{"data": _make_noise_drone(28 + hp_bonus), "pos": Vector2i(2, 0)},
+			] if floor_num <= 5 else [
+				{"data": _make_stage_guardian(44 + hp_bonus), "pos": Vector2i(0, 1)},
+				{"data": _make_noise_drone(28 + hp_bonus), "pos": Vector2i(2, 0)},
+				{"data": _make_anti_shadow(28 + hp_bonus), "pos": Vector2i(1, 2)},
 			],
 		}
 

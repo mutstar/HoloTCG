@@ -16,12 +16,12 @@ var master_deck: Array = []         # Array[CardData]
 var relics: Array = []              # Array[RelicData]
 
 var map_nodes: Dictionary = {}      # node_id -> Dictionary
-var floors: Array = []              # Array[Array[String]] (floors 1..6)
+var floors: Array = []              # Array[Array[String]] (floors 1..10)
 var floor_spans: Array = []         # Array[Vector2i(start_col, end_col)]
 var current_node_id: String = "f1_c2"
 var boss_node_id: String = ""
 var rooms_explored: int = 0
-var alert_level: int = 0            # Increases slightly after 4 rooms explored
+var alert_level: int = 0            # Increases gently after 11 rooms explored (extra side-wing farming)
 var run_cleared: bool = false
 var run_failed: bool = false
 
@@ -89,7 +89,7 @@ func grant_random_relic() -> RelicData:
 	return picked
 
 
-# In the procedural 6-story tower cutaway, player can move LEFT/RIGHT along hallways or UP/DOWN staircases!
+# In the procedural 10-story tower cutaway, player can move LEFT/RIGHT along hallways or UP/DOWN staircases!
 func get_available_next_node_ids() -> Array:
 	if run_cleared or run_failed:
 		return []
@@ -109,8 +109,8 @@ func mark_node_completed(node_id: String) -> void:
 		if not bool(map_nodes[node_id]["cleared"]):
 			map_nodes[node_id]["cleared"] = true
 			rooms_explored += 1
-			if rooms_explored > 4:
-				alert_level = rooms_explored - 4
+			if rooms_explored > 11:
+				alert_level = rooms_explored - 11
 		map_nodes[node_id]["visited"] = true
 
 
