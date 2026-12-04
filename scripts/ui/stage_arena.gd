@@ -220,10 +220,9 @@ func _sync_paimon_supporters(engine: BattleEngine, animate_moves: bool) -> void:
 	var hero_key := _cell_key(GameTypes.Side.ALLY, engine.hero.grid_pos)
 	var hero_foot: Vector2 = tile_geom[hero_key]["foot"] if tile_geom.has(hero_key) else Vector2(400, 380)
 
-	# Hover offsets flanking upper-left & upper-right behind hero's shoulders (clean twin Paimon fairies!)
+	# Single Paimon Supporter hovering cleanly behind/above hero's left shoulder!
 	var offsets := [
-		Vector2(-132.0, -188.0),
-		Vector2(44.0, -214.0),
+		Vector2(-124.0, -186.0),
 	]
 
 	for i in range(engine.supporters.size()):
@@ -488,8 +487,33 @@ class _FloorCanvas extends Control:
 				fill = fill.lightened(0.12)
 
 			draw_colored_polygon(quad, fill)
+			# High-tech LED concert stage panel detailing (inner bevel + sub-seams + corner brackets!)
+			var inner_quad := PackedVector2Array([
+				quad[0].lerp(center, 0.10),
+				quad[1].lerp(center, 0.10),
+				quad[2].lerp(center, 0.10),
+				quad[3].lerp(center, 0.10),
+			])
+			draw_colored_polygon(inner_quad, fill.lightened(0.06))
+			var inner_loop := PackedVector2Array([inner_quad[0], inner_quad[1], inner_quad[2], inner_quad[3], inner_quad[0]])
+			draw_polyline(inner_loop, Color(border.r, border.g, border.b, 0.35), 1.2, false)
+			# Subtle stage panel cross-seams
+			var m_top := (inner_quad[0] + inner_quad[1]) * 0.5
+			var m_bot := (inner_quad[2] + inner_quad[3]) * 0.5
+			var m_left := (inner_quad[0] + inner_quad[3]) * 0.5
+			var m_right := (inner_quad[1] + inner_quad[2]) * 0.5
+			draw_line(m_top, m_bot, Color(border.r, border.g, border.b, 0.16), 1.0)
+			draw_line(m_left, m_right, Color(border.r, border.g, border.b, 0.16), 1.0)
+			# Glowing outer border + bright corner rivets
 			var loop := PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]])
 			draw_polyline(loop, border, bw, false)
+			var corner_col := border.lightened(0.32)
+			for ci in range(4):
+				var p_cur: Vector2 = quad[ci]
+				var p_next: Vector2 = quad[(ci + 1) % 4]
+				var p_prev: Vector2 = quad[(ci + 3) % 4]
+				draw_line(p_cur, p_cur.lerp(p_next, 0.16), corner_col, bw + 1.0)
+				draw_line(p_cur, p_cur.lerp(p_prev, 0.16), corner_col, bw + 1.0)
 
 			if ttype == GameTypes.TileType.SPOTLIGHT:
 				draw_set_transform(center, 0.0, Vector2(1.0, 0.42))

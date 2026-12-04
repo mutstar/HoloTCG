@@ -3,9 +3,9 @@ extends RefCounted
 
 var rng := RandomNumberGenerator.new()
 
-var zone_name: String = "1구역: 네온 라이브 스테이지"
+var zone_name: String = "1구역: 네온 콘서트 타워"
 var main_member: MemberData = null
-var supporters: Array = []          # Array[MemberData] (1..2 floating Paimon supporters)
+var supporters: Array = []          # Strictly 1 floating Paimon supporter
 
 var max_hp: int = 74
 var hp: int = 74
@@ -16,9 +16,10 @@ var master_deck: Array = []         # Array[CardData]
 var relics: Array = []              # Array[RelicData]
 
 var map_nodes: Dictionary = {}      # node_id -> Dictionary
-var floors: Array = []              # Array[Array[String]] (node_ids per floor 1..7)
-var current_node_id: String = ""
-var visited_nodes: Array = []
+var floors: Array = []              # Array[Array[String]] (floors 1..5)
+var current_node_id: String = "f1_c1"
+var rooms_explored: int = 0
+var alert_level: int = 0            # Increases slightly after 4 rooms explored
 var run_cleared: bool = false
 var run_failed: bool = false
 
@@ -29,28 +30,34 @@ func _init() -> void:
 
 func start_run(p_main: MemberData, p_supporters: Array) -> void:
 	main_member = p_main
-	supporters = p_supporters.duplicate()
-	if supporters.is_empty():
+	supporters.clear()
+	if not p_supporters.is_empty():
+		supporters.append(p_supporters[0])
+	else:
 		for m in ContentDB.create_gen3_roster():
 			if m.id != main_member.id:
 				supporters.append(m)
-				if supporters.size() >= 2:
-					break
+				break
 
 	max_hp = main_member.max_hp
 	hp = max_hp
 	stress = 0
-	gold = 90
+	gold = 95
 	relics.clear()
 	master_deck = ContentDB.create_starting_deck_for(main_member.id)
-	current_node_id = ""
-	visited_nodes.clear()
+	rooms_explored = 0
+	alert_level = 0
 	run_cleared = false
 	run_failed = false
 
 	var gen := ZoneMapGenerator.generate_zone1_map(rng)
 	map_nodes = gen["nodes"]
 	floors = gen["floors"]
+	current_node_id = String(gen["start_node_id"])
+
+
+func get_supporter() -> MemberData:
+	return supporters[0] if not supporters.is_empty() else null
 
 
 func has_relic(relic_id: String) -> bool:
@@ -78,25 +85,32 @@ func grant_random_relic() -> RelicData:
 	return picked
 
 
+# In the 5-story tower cutaway, player can move LEFT/RIGHT along hallways or UP/DOWN staircases!
 func get_available_next_node_ids() -> Array:
 	if run_cleared or run_failed:
 		return []
-	if current_node_id == "":
-		return floors[0].duplicate() if floors.size() > 0 else []
 	var cur: Dictionary = map_nodes.get(current_node_id, {})
-	return cur.get("next", []).duplicate()
+	return cur.get("neighbors", []).duplicate()
+
+
+func move_to_cleared_room(node_id: String) -> void:
+	if map_nodes.has(node_id):
+		current_node_id = node_id
+		map_nodes[node_id]["visited"] = true
 
 
 func mark_node_completed(node_id: String) -> void:
 	current_node_id = node_id
-	if node_id not in visited_nodes:
-		visited_nodes.append(node_id)
 	if map_nodes.has(node_id):
+		if not bool(map_nodes[node_id]["cleared"]):
+			map_nodes[node_id]["cleared"] = true
+			rooms_explored += 1
+			if rooms_explored > 4:
+				alert_level = rooms_explored - 4
 		map_nodes[node_id]["visited"] = true
 
 
 func generate_card_rewards(count: int = 3) -> Array:
-	# Mix: 1 Main Hero expansion card + 1 Zone 1 special card + 1 Supporter / Character bonus card!
 	var char_pool := ContentDB.create_character_pool(main_member.id)
 	var zone_pool := ContentDB.create_zone1_card_pool()
 	var sup_pool: Array = [ContentDB.create_golden_key_card()]

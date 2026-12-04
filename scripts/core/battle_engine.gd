@@ -57,9 +57,14 @@ func start_battle_from_run(p_run: RunState, p_node_type: int, p_floor: int) -> A
 
 	grid.enemies.clear()
 	var enemy_list: Array = enc["enemies"]
+	var alert_hp_bonus := run_state.alert_level * 4 if run_state != null else 0
 	for i in range(enemy_list.size()):
 		var item: Dictionary = enemy_list[i]
-		grid.enemies.append(UnitState.from_enemy(item["data"], i, item["pos"]))
+		var eu := UnitState.from_enemy(item["data"], i, item["pos"])
+		if alert_hp_bonus > 0:
+			eu.max_hp += alert_hp_bonus
+			eu.hp += alert_hp_bonus
+		grid.enemies.append(eu)
 
 	# Build fresh draw pile from run_state.master_deck
 	draw_pile.clear()
@@ -405,18 +410,46 @@ func play_card(hand_idx: int, target_cell: Vector2i = Vector2i.ZERO) -> Dictiona
 func _execute_golden_key(result: Dictionary, power_mult: float, bonus_draw: int) -> void:
 	if supporters.is_empty():
 		return
-	var picked: MemberData = supporters[rng.randi_range(0, supporters.size() - 1)]
+	var picked: MemberData = supporters[0]
 	_execute_supporter_assist(picked, result, power_mult, true)
+
+	# Golden Key Roulette bonus (부루마불 황금열쇠 랜덤 대박!)
+	var roll := rng.randi_range(0, 4)
+	var bonus_txt := ""
+	match roll:
+		0:
+			energy += 1
+			bonus_txt = "황금열쇠 룰렛: 에너지 +1!"
+		1:
+			_draw_cards(2)
+			bonus_txt = "황금열쇠 룰렛: 카드 2장 드로우!"
+		2:
+			_reduce_stress(20, result)
+			bonus_txt = "황금열쇠 룰렛: 스트레스 -20!"
+		3:
+			hero.next_atk_mult = maxf(hero.next_atk_mult, 2.0)
+			bonus_txt = "황금열쇠 룰렛: 다음 공격 위력 2배!"
+		_:
+			if run_state != null:
+				run_state.gold += 30
+			bonus_txt = "황금열쇠 룰렛: 보너스 골드 +30G!"
+
+	result["popups"].append({"side": GameTypes.Side.ALLY, "pos": hero.grid_pos, "text": "🔑 " + bonus_txt, "color": Color(1.0, 0.90, 0.34)})
+	result["log_lines"].append("🔑 [%s]" % bonus_txt)
+	result["cutin"]["skill_name"] = "★ 황금열쇠: %s" % picked.support_title
 	if bonus_draw > 0:
 		_draw_cards(bonus_draw)
 
 
 func _execute_double_collab(result: Dictionary, power_mult: float) -> void:
-	for i in range(supporters.size()):
-		var sup: MemberData = supporters[i]
-		_execute_supporter_assist(sup, result, power_mult, i == 0)
-	result["cutin"]["skill_name"] = "★ 더블 콜라보 — 3기생 전원 출격!"
-	result["cutin"]["line"] = "페이몬 서포터 전원 합동 지원 발동!!"
+	if supporters.is_empty():
+		return
+	var sup: MemberData = supporters[0]
+	_execute_supporter_assist(sup, result, power_mult, true)
+	if not _check_battle_end():
+		_execute_supporter_assist(sup, result, power_mult, false)
+	result["cutin"]["skill_name"] = "★ 울트라 콜라보 — %s 2연속 난입!" % sup.short_name
+	result["cutin"]["line"] = "최강 콤비 2연속 합동 지원 발동!!"
 
 
 func _execute_supporter_assist(sup: MemberData, result: Dictionary, power_mult: float, set_cutin: bool) -> void:

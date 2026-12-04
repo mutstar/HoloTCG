@@ -4,16 +4,23 @@ extends Control
 signal battle_node_selected(node_id: String, node_type: int, floor_num: int)
 signal new_run_requested()
 
+# Exact calibrated room centers matching neon_tower_map.png (5 floors bottom->top x 3 cols)
+const COL_NORM_X := [0.212, 0.500, 0.790]
+const FLOOR_NORM_Y := [0.895, 0.715, 0.535, 0.355, 0.145] # Floor 1..5
+
 var run_state: RunState = null
 
 var _hero_icon: TextureRect
 var _status_label: Label
 var _gold_label: Label
+var _alert_label: Label
 var _relic_box: HBoxContainer
 var _deck_btn: Button
-var _map_area: Control
-var _edge_canvas: _EdgeCanvas
-var _node_buttons: Dictionary = {}
+var _tower_area: Control
+var _tower_bg: TextureRect
+var _route_canvas: _TowerRouteCanvas
+var _hero_marker: _TowerHeroMarker
+var _room_widgets: Dictionary = {}
 var _modal_layer: Control
 
 
@@ -24,118 +31,113 @@ func _ready() -> void:
 
 func bind_run(p_run: RunState) -> void:
 	run_state = p_run
-	refresh_map()
+	refresh_map(false)
 
 
 func _build_ui() -> void:
-	var bg_tex := TextureRect.new()
-	bg_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	if ResourceLoader.exists("res://assets/bg/neon_stage_bg.png"):
-		bg_tex.texture = ResourceLoader.load("res://assets/bg/neon_stage_bg.png")
-	add_child(bg_tex)
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.03, 0.025, 0.06, 1.0)
+	add_child(bg)
 
-	var scrim := ColorRect.new()
-	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scrim.color = Color(0.04, 0.035, 0.08, 0.78)
-	add_child(scrim)
-
-	# Top Run HUD Bar
+	# 1. TOP RUN HUD BAR (58px)
 	var top_bar := PanelContainer.new()
 	top_bar.anchor_left = 0.0
 	top_bar.anchor_right = 1.0
-	top_bar.offset_bottom = 64.0
-	top_bar.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.07, 0.06, 0.13, 0.96), Color(0.42, 0.36, 0.68, 0.9), 2, 0, 16, 6))
+	top_bar.offset_bottom = 58.0
+	top_bar.z_index = 20
+	top_bar.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.06, 0.05, 0.12, 0.97), Color(0.45, 0.38, 0.72, 0.92), 2, 0, 14, 5))
 	add_child(top_bar)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 14)
+	hb.add_theme_constant_override("separation", 12)
 	top_bar.add_child(hb)
 
 	_hero_icon = TextureRect.new()
-	_hero_icon.custom_minimum_size = Vector2(44, 48)
+	_hero_icon.custom_minimum_size = Vector2(40, 44)
 	_hero_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_hero_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_hero_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hb.add_child(_hero_icon)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 16)
+	_status_label.add_theme_font_size_override("font_size", 15)
 	hb.add_child(_status_label)
 
 	_gold_label = Label.new()
-	_gold_label.add_theme_font_size_override("font_size", 16)
+	_gold_label.add_theme_font_size_override("font_size", 15)
 	_gold_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
 	hb.add_child(_gold_label)
 
+	_alert_label = Label.new()
+	_alert_label.add_theme_font_size_override("font_size", 13)
+	hb.add_child(_alert_label)
+
 	_relic_box = HBoxContainer.new()
 	_relic_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_relic_box.add_theme_constant_override("separation", 8)
+	_relic_box.add_theme_constant_override("separation", 6)
 	hb.add_child(_relic_box)
 
 	_deck_btn = Button.new()
-	_deck_btn.custom_minimum_size = Vector2(138, 38)
+	_deck_btn.custom_minimum_size = Vector2(132, 36)
 	_deck_btn.pressed.connect(_show_deck_modal)
 	hb.add_child(_deck_btn)
 
 	var reset_btn := Button.new()
 	reset_btn.text = "캐릭 다시 선택"
-	reset_btn.custom_minimum_size = Vector2(124, 38)
+	reset_btn.custom_minimum_size = Vector2(118, 36)
 	reset_btn.pressed.connect(func() -> void: new_run_requested.emit())
 	hb.add_child(reset_btn)
 
-	# Zone Map Title Banner
-	var hdr := Label.new()
-	hdr.text = "1구역: 네온 라이브 스테이지 — 7층 등반 루트를 선택하세요 (빛나는 노드를 클릭!)"
-	hdr.anchor_left = 0.0
-	hdr.anchor_right = 1.0
-	hdr.offset_top = 78.0
-	hdr.offset_bottom = 112.0
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hdr.add_theme_font_size_override("font_size", 20)
-	hdr.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48))
-	add_child(hdr)
+	# 2. 5-STORY NEON CONCERT TOWER CUTAWAY AREA (y: 58..854, height 796px)
+	_tower_area = Control.new()
+	_tower_area.anchor_left = 0.0
+	_tower_area.anchor_right = 1.0
+	_tower_area.anchor_top = 0.0
+	_tower_area.anchor_bottom = 1.0
+	_tower_area.offset_left = 0.0
+	_tower_area.offset_right = 0.0
+	_tower_area.offset_top = 58.0
+	_tower_area.offset_bottom = -46.0
+	add_child(_tower_area)
 
-	# Branching Map Area
-	_map_area = Control.new()
-	_map_area.anchor_left = 0.0
-	_map_area.anchor_right = 1.0
-	_map_area.anchor_top = 0.0
-	_map_area.anchor_bottom = 1.0
-	_map_area.offset_left = 60.0
-	_map_area.offset_right = -60.0
-	_map_area.offset_top = 128.0
-	_map_area.offset_bottom = -84.0
-	add_child(_map_area)
+	_tower_bg = TextureRect.new()
+	_tower_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tower_bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_tower_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_tower_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	_tower_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists("res://assets/bg/neon_tower_map.png"):
+		_tower_bg.texture = ResourceLoader.load("res://assets/bg/neon_tower_map.png")
+	_tower_area.add_child(_tower_bg)
 
-	_edge_canvas = _EdgeCanvas.new()
-	_edge_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_edge_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_map_area.add_child(_edge_canvas)
+	_route_canvas = _TowerRouteCanvas.new()
+	_route_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_route_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tower_area.add_child(_route_canvas)
 
-	# Legend bar at bottom
+	_hero_marker = _TowerHeroMarker.new()
+	_hero_marker.z_index = 25
+	_tower_area.add_child(_hero_marker)
+
+	# 3. BOTTOM GUIDE BAR (46px)
 	var legend := PanelContainer.new()
 	legend.anchor_left = 0.0
 	legend.anchor_right = 1.0
 	legend.anchor_top = 1.0
 	legend.anchor_bottom = 1.0
-	legend.offset_top = -62.0
-	legend.offset_left = 60.0
-	legend.offset_right = -60.0
-	legend.offset_bottom = -14.0
-	legend.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.07, 0.06, 0.13, 0.92), Color(0.32, 0.28, 0.50, 0.8), 1, 8, 16, 6))
+	legend.offset_top = -46.0
+	legend.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.05, 0.04, 0.10, 0.96), Color(0.36, 0.30, 0.56, 0.85), 2, 0, 14, 6))
 	add_child(legend)
 
 	var leg_lbl := Label.new()
-	leg_lbl.text = "⚔ 전투: 골드+카드 파밍   |   💀 엘리트: 희귀 카드+유물   |   🛒 상점: 카드/유물 구매 · 기본 카드 제거   |   🔥 휴식: 회복 · 스트레스 진정 · 카드 강화(+)   |   ❓ 이벤트: 3기생 선택지   |   👑 보스: 구역 정복!"
+	leg_lbl.text = "🏢 5층 네온 콘서트 타워 등반: 빛나는 인접 방을 클릭해 좌/우 복도 횡이동 · 위/아래 계단으로 자유 탐색! (클리어한 방은 무료 통과 · 5층 옥상 👑 보스 격파 시 정복!)"
 	leg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	leg_lbl.add_theme_font_size_override("font_size", 13)
-	leg_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.96))
+	leg_lbl.add_theme_color_override("font_color", Color(0.92, 0.90, 0.98))
 	legend.add_child(leg_lbl)
 
-	# Overlay Modal Layer (Shop, Rest, Event, Deck Viewer)
+	# 4. MODAL LAYER (Shop, Rest, Event, Deck)
 	_modal_layer = Control.new()
 	_modal_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_modal_layer.visible = false
@@ -143,108 +145,142 @@ func _build_ui() -> void:
 	add_child(_modal_layer)
 
 
-func refresh_map() -> void:
+func _room_center(floor_num: int, col: int) -> Vector2:
+	var w := 1600.0
+	var h := 796.0
+	return Vector2(COL_NORM_X[col] * w, FLOOR_NORM_Y[floor_num - 1] * h)
+
+
+func refresh_map(animate_hero: bool = true) -> void:
 	if run_state == null:
 		return
 
 	if ResourceLoader.exists(run_state.main_member.portrait_path):
 		_hero_icon.texture = ResourceLoader.load(run_state.main_member.portrait_path)
 
-	var sup_names: Array = []
-	for s in run_state.supporters:
-		sup_names.append(s.short_name)
-
-	_status_label.text = "%s (서포트: %s)   ♥ HP %d/%d   ⚡ 스트레스 %d/100" % [
+	var sup := run_state.get_supporter()
+	var sup_txt := sup.short_name if sup != null else "없음"
+	_status_label.text = "%s × 짝꿍 %s   ♥ HP %d/%d   ⚡ 스트레스 %d/100" % [
 		run_state.main_member.short_name,
-		"·".join(sup_names),
+		sup_txt,
 		run_state.hp,
 		run_state.max_hp,
 		run_state.stress,
 	]
 	_gold_label.text = "🪙 %dG" % run_state.gold
+	if run_state.alert_level > 0:
+		_alert_label.text = "⚠ 타워 경보 Lv.%d (적 HP +%d)" % [run_state.alert_level, run_state.alert_level * 4]
+		_alert_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.42))
+	else:
+		_alert_label.text = "탐험 %d방 (경보 안전)" % run_state.rooms_explored
+		_alert_label.add_theme_color_override("font_color", Color(0.55, 0.92, 0.78))
+
 	_deck_btn.text = "내 덱 보기 (%d장)" % run_state.master_deck.size()
 
-	# Refresh relic strip
 	for c in _relic_box.get_children():
 		c.queue_free()
-	if run_state.relics.is_empty():
-		var none_lbl := Label.new()
-		none_lbl.text = "보유 유물 없음 (엘리트·상점·이벤트에서 획득)"
-		none_lbl.add_theme_font_size_override("font_size", 12)
-		none_lbl.add_theme_color_override("font_color", Color(0.55, 0.56, 0.68))
-		_relic_box.add_child(none_lbl)
-	else:
-		for r in run_state.relics:
-			var relic: RelicData = r
-			var pill := PanelContainer.new()
-			pill.tooltip_text = "%s: %s" % [relic.title, relic.description]
-			pill.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.16, 0.12, 0.24, 0.95), relic.accent_color, 2, 6, 8, 2))
-			var rl := Label.new()
-			rl.text = "%s %s" % [relic.icon_emoji, relic.title]
-			rl.add_theme_font_size_override("font_size", 12)
-			rl.add_theme_color_override("font_color", relic.accent_color)
-			pill.add_child(rl)
-			_relic_box.add_child(pill)
+	for r in run_state.relics:
+		var relic: RelicData = r
+		var pill := PanelContainer.new()
+		pill.tooltip_text = "%s: %s" % [relic.title, relic.description]
+		pill.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.16, 0.12, 0.24, 0.95), relic.accent_color, 2, 6, 7, 2))
+		var rl := Label.new()
+		rl.text = "%s %s" % [relic.icon_emoji, relic.title]
+		rl.add_theme_font_size_override("font_size", 11)
+		rl.add_theme_color_override("font_color", relic.accent_color)
+		pill.add_child(rl)
+		_relic_box.add_child(pill)
 
-	# Rebuild node buttons & connecting lines
-	for btn in _node_buttons.values():
-		btn.queue_free()
-	_node_buttons.clear()
+	# Rebuild room interactive buttons inside the 5-story tower cutaway!
+	for w in _room_widgets.values():
+		w.queue_free()
+	_room_widgets.clear()
 
-	var area_w := 1480.0
-	var area_h := 688.0
+	var cur_node: Dictionary = run_state.map_nodes[run_state.current_node_id]
+	var cur_floor: int = int(cur_node["floor"])
+	var cur_col: int = int(cur_node["col"])
 	var avail := run_state.get_available_next_node_ids()
 	var positions: Dictionary = {}
 
 	for nid in run_state.map_nodes.keys():
 		var nd: Dictionary = run_state.map_nodes[nid]
-		var px := 96.0 + float(nd["norm_x"]) * (area_w - 192.0)
-		var py := 48.0 + float(nd["norm_y"]) * (area_h - 96.0)
-		positions[nid] = Vector2(px, py)
+		positions[nid] = _room_center(int(nd["floor"]), int(nd["col"]))
 
-	_edge_canvas.setup_edges(run_state.map_nodes, positions, run_state.current_node_id, run_state.visited_nodes, avail)
+	_route_canvas.setup(run_state.map_nodes, positions, run_state.current_node_id, avail)
 
 	for nid in run_state.map_nodes.keys():
 		var nd: Dictionary = run_state.map_nodes[nid]
+		var fnum: int = int(nd["floor"])
+		var col: int = int(nd["col"])
 		var ntype: int = int(nd["type"])
+		var is_cur: bool = (nid == run_state.current_node_id)
 		var is_avail: bool = (nid in avail)
-		var is_visited: bool = bool(nd["visited"])
-		var is_current: bool = (nid == run_state.current_node_id)
+		var is_cleared: bool = bool(nd["cleared"])
+		var is_start: bool = bool(nd["is_start"])
 
-		var btn := Button.new()
-		var bw := 152.0 if ntype == GameTypes.MapNodeType.BOSS else 128.0
-		var bh := 76.0 if ntype == GameTypes.MapNodeType.BOSS else 64.0
-		btn.size = Vector2(bw, bh)
 		var center: Vector2 = positions[nid]
-		btn.position = center - btn.size * 0.5
-		btn.text = "%d층\n%s" % [int(nd["floor"]), GameTypes.get_node_type_label(ntype)]
-		btn.add_theme_font_size_override("font_size", 14 if ntype == GameTypes.MapNodeType.BOSS else 13)
+		var btn := Button.new()
+		var bw := 178.0 if ntype == GameTypes.MapNodeType.BOSS else 156.0
+		var bh := 56.0
+		btn.size = Vector2(bw, bh)
+		# Place badge nicely on right-upper area of each room so hero sprite fits cleanly on left!
+		btn.position = Vector2(center.x - bw * 0.5 + (24.0 if is_cur else 0.0), center.y - bh * 0.5 + 8.0)
 
-		var base_col := GameTypes.get_node_type_color(ntype)
+		var dir_prefix := ""
 		if is_avail:
-			btn.add_theme_stylebox_override("normal", UITheme.make_box(Color(0.16, 0.13, 0.28, 0.98), Color(1.0, 0.90, 0.34), 4, 12))
-			btn.add_theme_stylebox_override("hover", UITheme.make_box(Color(0.24, 0.18, 0.40, 1.0), Color(1.0, 0.98, 0.65), 4, 12))
-			btn.disabled = false
-		elif is_current:
-			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.14, 0.28, 0.24, 0.96), Color(0.42, 0.96, 0.72), 3, 12))
-			btn.disabled = true
-		elif is_visited:
-			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.08, 0.10, 0.16, 0.72), Color(0.35, 0.55, 0.65, 0.6), 2, 12))
-			btn.disabled = true
+			if fnum > cur_floor:
+				dir_prefix = "▲ "
+			elif fnum < cur_floor:
+				dir_prefix = "▼ "
+			elif col < cur_col:
+				dir_prefix = "◀ "
+			elif col > cur_col:
+				dir_prefix = "▶ "
+
+		var room_label := "🚪 로비 입구" if is_start else GameTypes.get_node_type_label(ntype)
+		if is_cur:
+			btn.text = "● 현재 위치\n%s" % room_label
+		elif is_cleared:
+			btn.text = "%s%s\n✓ 통과 가능" % [dir_prefix, room_label]
 		else:
-			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.08, 0.07, 0.14, 0.85), Color(base_col.r, base_col.g, base_col.b, 0.55), 2, 12))
+			btn.text = "%s%d층 %s" % [dir_prefix, fnum, room_label]
+
+		btn.add_theme_font_size_override("font_size", 13)
+		var accent := Color(0.55, 0.90, 1.0) if is_start else GameTypes.get_node_type_color(ntype)
+
+		if is_cur:
+			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.10, 0.24, 0.22, 0.88), Color(0.42, 0.98, 0.72), 3, 8))
+			btn.disabled = true
+		elif is_avail:
+			var bg_col := Color(0.10, 0.14, 0.20, 0.86) if is_cleared else Color(0.16, 0.11, 0.26, 0.92)
+			var brd_col := Color(0.52, 0.94, 0.88) if is_cleared else Color(1.0, 0.90, 0.32)
+			btn.add_theme_stylebox_override("normal", UITheme.make_box(bg_col, brd_col, 3, 8))
+			btn.add_theme_stylebox_override("hover", UITheme.make_box(bg_col.lightened(0.14), Color(1.0, 0.98, 0.70), 4, 8))
+			btn.disabled = false
+		else:
+			btn.add_theme_stylebox_override("disabled", UITheme.make_box(Color(0.05, 0.05, 0.10, 0.76), Color(accent.r, accent.g, accent.b, 0.55), 2, 8))
 			btn.disabled = true
 
-		btn.pressed.connect(func() -> void: _on_node_clicked(nid))
-		_map_area.add_child(btn)
-		_node_buttons[nid] = btn
+		btn.pressed.connect(func() -> void: _on_room_clicked(nid))
+		_tower_area.add_child(btn)
+		_room_widgets[nid] = btn
+
+	# Place mini Hero + Paimon Supporter right inside current room!
+	_hero_marker.setup_duo(run_state.main_member, sup)
+	var cur_pos: Vector2 = positions[run_state.current_node_id]
+	_hero_marker.move_to_room(cur_pos + Vector2(-98.0, -2.0), animate_hero)
 
 
-func _on_node_clicked(node_id: String) -> void:
+func _on_room_clicked(node_id: String) -> void:
 	var nd: Dictionary = run_state.map_nodes[node_id]
+	if bool(nd["cleared"]):
+		# Free walk through already-cleared hallways / down stairs!
+		run_state.move_to_cleared_room(node_id)
+		refresh_map(true)
+		return
+
 	var ntype: int = int(nd["type"])
 	var fnum: int = int(nd["floor"])
-
 	match ntype:
 		GameTypes.MapNodeType.BATTLE, GameTypes.MapNodeType.ELITE, GameTypes.MapNodeType.BOSS:
 			battle_node_selected.emit(node_id, ntype, fnum)
@@ -257,7 +293,7 @@ func _on_node_clicked(node_id: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# SHOP MODAL (Buy Character/Zone/Support Cards & Relics + Remove Card!)
+# SHOP / REST / EVENT / DECK MODALS
 # ---------------------------------------------------------------------------
 func _open_shop_modal(node_id: String) -> void:
 	var inv := run_state.generate_shop_inventory()
@@ -265,7 +301,7 @@ func _open_shop_modal(node_id: String) -> void:
 
 
 func _render_shop(node_id: String, inv: Dictionary) -> void:
-	var vbox := _prepare_modal(960, 610, Color(1.0, 0.82, 0.34))
+	var vbox := _prepare_modal(980, 620, Color(1.0, 0.82, 0.34))
 
 	var top := HBoxContainer.new()
 	vbox.add_child(top)
@@ -282,13 +318,12 @@ func _render_shop(node_id: String, inv: Dictionary) -> void:
 	leave_btn.pressed.connect(func() -> void:
 		_modal_layer.visible = false
 		run_state.mark_node_completed(node_id)
-		refresh_map()
+		refresh_map(true)
 	)
 	top.add_child(leave_btn)
 
-	# Cards row
 	var c_lbl := Label.new()
-	c_lbl.text = "판매 카드 (클릭해서 구매)"
+	c_lbl.text = "판매 카드 (캐릭터 확장 · 1구역 특수 · 짝꿍 확정 서포트)"
 	c_lbl.add_theme_font_size_override("font_size", 14)
 	c_lbl.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
 	vbox.add_child(c_lbl)
@@ -321,12 +356,11 @@ func _render_shop(node_id: String, inv: Dictionary) -> void:
 			run_state.gold -= price
 			entry["sold"] = true
 			run_state.master_deck.append(c.duplicate_card())
-			refresh_map()
+			refresh_map(false)
 			_render_shop(node_id, inv)
 		)
 		col_box.add_child(buy_btn)
 
-	# Relics & Card Removal row
 	var bot_row := HBoxContainer.new()
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bot_row.add_theme_constant_override("separation", 16)
@@ -348,7 +382,7 @@ func _render_shop(node_id: String, inv: Dictionary) -> void:
 			run_state.gold -= price
 			r_entry["sold"] = true
 			run_state.add_relic(relic)
-			refresh_map()
+			refresh_map(false)
 			_render_shop(node_id, inv)
 		)
 		bot_row.add_child(r_btn)
@@ -364,16 +398,13 @@ func _render_shop(node_id: String, inv: Dictionary) -> void:
 				run_state.gold -= rem_price
 				run_state.master_deck.remove_at(idx)
 				inv["removed_used"] = true
-			refresh_map()
+			refresh_map(false)
 			_render_shop(node_id, inv)
 		)
 	)
 	bot_row.add_child(rem_btn)
 
 
-# ---------------------------------------------------------------------------
-# REST MODAL (Heal / Calm Stress / Upgrade Card +)
-# ---------------------------------------------------------------------------
 func _open_rest_modal(node_id: String) -> void:
 	var vbox := _prepare_modal(780, 420, Color(0.38, 0.94, 0.58))
 
@@ -385,7 +416,7 @@ func _open_rest_modal(node_id: String) -> void:
 	vbox.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "현재 상태: ♥ HP %d / %d  ·  ⚡ 스트레스 %d / 100\n다음 전투를 대비해 1가지 행동을 선택하세요." % [run_state.hp, run_state.max_hp, run_state.stress]
+	sub.text = "현재 상태: ♥ HP %d / %d  ·  ⚡ 스트레스 %d / 100\n다음 방 돌파를 위해 1가지 행동을 선택하세요." % [run_state.hp, run_state.max_hp, run_state.stress]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(sub)
@@ -403,7 +434,7 @@ func _open_rest_modal(node_id: String) -> void:
 		run_state.hp = mini(run_state.max_hp, run_state.hp + heal_amt)
 		_modal_layer.visible = false
 		run_state.mark_node_completed(node_id)
-		refresh_map()
+		refresh_map(true)
 	)
 	row.add_child(b1)
 
@@ -414,7 +445,7 @@ func _open_rest_modal(node_id: String) -> void:
 		run_state.stress = maxi(0, run_state.stress - 45)
 		_modal_layer.visible = false
 		run_state.mark_node_completed(node_id)
-		refresh_map()
+		refresh_map(true)
 	)
 	row.add_child(b2)
 
@@ -427,7 +458,7 @@ func _open_rest_modal(node_id: String) -> void:
 				run_state.master_deck[idx].apply_upgrade()
 				_modal_layer.visible = false
 				run_state.mark_node_completed(node_id)
-				refresh_map()
+				refresh_map(true)
 			else:
 				_open_rest_modal(node_id)
 		)
@@ -435,9 +466,6 @@ func _open_rest_modal(node_id: String) -> void:
 	row.add_child(b3)
 
 
-# ---------------------------------------------------------------------------
-# HOLOLIVE GEN 3 RANDOM EVENT MODAL
-# ---------------------------------------------------------------------------
 func _open_event_modal(node_id: String) -> void:
 	var events := ContentDB.create_event_pool()
 	var ev: Dictionary = events[run_state.rng.randi_range(0, events.size() - 1)]
@@ -472,7 +500,7 @@ func _open_event_modal(node_id: String) -> void:
 			_apply_event_choice(choice)
 			_modal_layer.visible = false
 			run_state.mark_node_completed(node_id)
-			refresh_map()
+			refresh_map(true)
 		)
 		vbox.add_child(btn)
 
@@ -499,9 +527,6 @@ func _apply_event_choice(choice: Dictionary) -> void:
 			upgradables[run_state.rng.randi_range(0, upgradables.size() - 1)].apply_upgrade()
 
 
-# ---------------------------------------------------------------------------
-# DECK VIEWER & CARD PICKER (for Upgrade / Shop Remove)
-# ---------------------------------------------------------------------------
 func _show_deck_modal() -> void:
 	_open_card_picker("내 현재 덱 (%d장)" % run_state.master_deck.size(), false, func(_idx: int) -> void:
 		_modal_layer.visible = false
@@ -581,38 +606,96 @@ func _prepare_modal(w: float, h: float, border_col: Color) -> VBoxContainer:
 	return vbox
 
 
-class _EdgeCanvas extends Control:
+class _TowerRouteCanvas extends Control:
 	var nodes: Dictionary = {}
 	var positions: Dictionary = {}
 	var current_id: String = ""
-	var visited: Array = []
 	var avail: Array = []
 
-	func setup_edges(p_nodes: Dictionary, p_pos: Dictionary, p_cur: String, p_vis: Array, p_avail: Array) -> void:
+	func setup(p_nodes: Dictionary, p_pos: Dictionary, p_cur: String, p_avail: Array) -> void:
 		nodes = p_nodes
 		positions = p_pos
 		current_id = p_cur
-		visited = p_vis
 		avail = p_avail
 		queue_redraw()
 
 	func _draw() -> void:
-		for nid in nodes.keys():
+		var drawn_pairs: Dictionary = {}
+		for nid_v in nodes.keys():
+			var nid := String(nid_v)
 			var nd: Dictionary = nodes[nid]
 			if not positions.has(nid):
 				continue
 			var p1: Vector2 = positions[nid]
-			for nxt in nd.get("next", []):
-				var nxt_id := String(nxt)
-				if not positions.has(nxt_id):
+			for nb in nd.get("neighbors", []):
+				var nb_id := String(nb)
+				if not positions.has(nb_id):
 					continue
-				var p2: Vector2 = positions[nxt_id]
-				var col := Color(0.35, 0.32, 0.54, 0.55)
-				var w := 3.0
-				if nid == current_id and nxt_id in avail:
-					col = Color(1.0, 0.88, 0.34, 0.95)
-					w = 5.0
-				elif nid in visited and nxt_id in visited:
-					col = Color(0.42, 0.92, 0.82, 0.85)
-					w = 4.0
-				draw_line(p1, p2, col, w, true)
+				var pair_key: String = (nid + "_" + nb_id) if nid < nb_id else (nb_id + "_" + nid)
+				if drawn_pairs.has(pair_key):
+					continue
+				drawn_pairs[pair_key] = true
+				var p2: Vector2 = positions[nb_id]
+				var is_active: bool = (nid == current_id and nb_id in avail) or (nb_id == current_id and nid in avail)
+				var is_vertical: bool = (int(nd["floor"]) != int(nodes[nb_id]["floor"]))
+
+				if is_active:
+					draw_line(p1, p2, Color(1.0, 0.90, 0.34, 0.95), 5.0, true)
+				elif is_vertical:
+					# Subtle glowing vertical stair/lift guide
+					draw_line(p1, p2, Color(0.32, 0.85, 0.98, 0.45), 3.0, true)
+				else:
+					draw_line(p1, p2, Color(0.65, 0.58, 0.88, 0.28), 2.5, true)
+
+
+class _TowerHeroMarker extends Control:
+	var _hero_spr: TextureRect
+	var _sup_spr: TextureRect
+	var _phase: float = 0.0
+
+	func _init() -> void:
+		size = Vector2(110, 100)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _ready() -> void:
+		_sup_spr = TextureRect.new()
+		_sup_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_sup_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_sup_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_sup_spr.size = Vector2(46, 48)
+		_sup_spr.position = Vector2(4, 2)
+		_sup_spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_sup_spr)
+
+		_hero_spr = TextureRect.new()
+		_hero_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_hero_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_hero_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_hero_spr.size = Vector2(76, 82)
+		_hero_spr.position = Vector2(28, 12)
+		_hero_spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_hero_spr)
+
+	func setup_duo(hero_m: MemberData, sup_m: MemberData) -> void:
+		if hero_m != null and ResourceLoader.exists(hero_m.portrait_path):
+			_hero_spr.texture = ResourceLoader.load(hero_m.portrait_path)
+		if sup_m != null and ResourceLoader.exists(sup_m.portrait_path):
+			_sup_spr.texture = ResourceLoader.load(sup_m.portrait_path)
+			_sup_spr.visible = true
+		else:
+			_sup_spr.visible = false
+
+	func move_to_room(target_pos: Vector2, animate: bool) -> void:
+		var dest := target_pos - size * 0.5
+		if animate:
+			var tw := create_tween()
+			tw.tween_property(self, "position", dest, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		else:
+			position = dest
+
+	func _process(delta: float) -> void:
+		_phase += delta * 3.4
+		if _sup_spr != null:
+			_sup_spr.position.y = 2.0 + sin(_phase) * 4.5
+		if _hero_spr != null:
+			_hero_spr.position.y = 12.0 + sin(_phase * 0.8 + 1.2) * 2.0

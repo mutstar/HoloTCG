@@ -274,7 +274,7 @@ static func create_starting_deck_for(member_id: String) -> Array:
 				}))
 			for _i in range(2):
 				deck.append(_card({
-					"id": "pekora_tnt", "title": "페코라 TNT", "cost": 1, "owner": "pekora", "icon": "fire",
+					"id": "pekora_tnt", "title": "페코라 TNT", "cost": 1, "owner": "pekora", "icon": "tnt",
 					"target": GameTypes.TargetMode.ENEMY_CELL, "aoe": GameTypes.AoeShape.CROSS,
 					"power": 10, "status_type": "burn", "status_amount": 3, "knockback": 1,
 					"risky_chance": 0.25, "risky_stress": 8,
@@ -300,8 +300,8 @@ static func create_golden_key_card() -> CardData:
 		"id": "support_golden_key", "title": "★ 콜라보 찬스", "cost": 1,
 		"cat": GameTypes.CardCategory.SUPPORT, "icon": "key",
 		"target": GameTypes.TargetMode.NONE, "special_tag": "golden_key",
-		"desc": "[황금열쇠] 떠다니는 페이몬 서포터 중 1명이 무작위 난입해 필살 지원!",
-		"line": "황금열쇠 발동!! 누구 차례야?!",
+		"desc": "[황금열쇠] 짝꿍 페이몬 서포터가 난입해 필살 지원 + 무작위 황금열쇠 룰렛 대박 효과!",
+		"line": "황금열쇠 발동!! 대박 룰렛 가자!!",
 	})
 
 
@@ -422,7 +422,7 @@ static func create_character_pool(member_id: String) -> Array:
 		_:  # pekora
 			return [
 				_card({
-					"id": "pekora_rocket", "title": "초대형 당근 로켓", "cost": 2, "owner": "pekora", "icon": "fire",
+					"id": "pekora_rocket", "title": "초대형 당근 로켓", "cost": 2, "owner": "pekora", "icon": "tnt",
 					"target": GameTypes.TargetMode.ENEMY_CELL, "aoe": GameTypes.AoeShape.CROSS,
 					"power": 19, "status_type": "burn", "status_amount": 5, "knockback": 1,
 					"desc": "십자(+) 5칸 19 피해 + 화상 5 + 1칸 넉백!",
@@ -442,7 +442,7 @@ static func create_character_pool(member_id: String) -> Array:
 					"line": "당근 폭풍 맛 좀 봐라!!",
 				}),
 				_card({
-					"id": "pekora_chain_bomb", "title": "연쇄 도화선", "cost": 1, "owner": "pekora", "icon": "fire",
+					"id": "pekora_chain_bomb", "title": "연쇄 도화선", "cost": 1, "owner": "pekora", "icon": "tnt",
 					"target": GameTypes.TargetMode.ENEMY_CELL, "aoe": GameTypes.AoeShape.ROW,
 					"power": 10, "special_tag": "burn_chain", "status_type": "burn", "status_amount": 3,
 					"desc": "가로 1줄 10 피해 + 화상 3. 이미 화상인 적에겐 추가 +8 폭발!",
@@ -469,10 +469,10 @@ static func create_zone1_card_pool() -> Array:
 			"line": "조명 최대 출력!! 폭주 간다!",
 		}),
 		_card({
-			"id": "z1_double_collab", "title": "★ 더블 콜라보", "cost": 2, "cat": GameTypes.CardCategory.SUPPORT, "icon": "key",
+			"id": "z1_double_collab", "title": "★ 울트라 콜라보", "cost": 2, "cat": GameTypes.CardCategory.SUPPORT, "icon": "key",
 			"target": GameTypes.TargetMode.NONE, "special_tag": "double_collab",
-			"desc": "[황금열쇠 강화] 편성한 페이몬 서포터 전원이 동시에 난입해 합동 지원!",
-			"line": "3기생 전원 출격!! 합동 콜라보!!",
+			"desc": "[황금열쇠 강화] 짝꿍 페이몬 서포터가 2연속 난입해 필살 지원을 두 번 터뜨림!",
+			"line": "최강 콤비 출격!! 울트라 콜라보!!",
 		}),
 		_card({
 			"id": "z1_cooldown", "title": "쿨다운 브레이크", "cost": 1, "cat": GameTypes.CardCategory.ZONE, "icon": "heart",
@@ -656,8 +656,8 @@ static func create_event_pool() -> Array:
 static func create_encounter(node_type: int, floor_num: int, rng: RandomNumberGenerator) -> Dictionary:
 	if node_type == GameTypes.MapNodeType.BOSS:
 		return {
-			"title": "7층 BOSS — 폭주 홀로그램 「네온 오버로드」",
-			"subtitle": "1구역 최종 보스! 넉백·스포트라이트·페이몬 콜라보를 총동원하라!",
+			"title": "5층 옥상 BOSS — 폭주 홀로그램 「네온 오버로드」",
+			"subtitle": "타워 옥상 최종 보스! 넉백·스포트라이트·짝꿍 서포터를 총동원하라!",
 			"gold_reward": 120,
 			"ally_tiles": {
 				Vector2i(0, 1): GameTypes.TileType.SPOTLIGHT,

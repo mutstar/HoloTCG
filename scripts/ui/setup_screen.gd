@@ -5,7 +5,7 @@ signal run_requested(main_member: MemberData, supporters: Array)
 
 var roster: Array = []
 var selected_main_id: String = "pekora"
-var selected_supporter_ids: Array = ["noel", "flare"]
+var selected_supporter_id: String = "noel"
 
 var _hero_cards: Dictionary = {}
 var _sup_row: HBoxContainer
@@ -55,7 +55,7 @@ func _build_ui() -> void:
 	vbox.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "메인 3기생 1명 + 공중 부유 페이몬 서포터 2명을 편성해 [1구역: 네온 라이브 스테이지 (7층)]을 등반하세요!"
+	subtitle.text = "메인 3기생 1명 + 공중 부유 페이몬 서포터 1명을 편성해 [1구역: 5층 네온 콘서트 타워]를 등반하세요!"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 15)
 	subtitle.add_theme_color_override("font_color", Color(0.84, 0.88, 0.98))
@@ -79,9 +79,9 @@ func _build_ui() -> void:
 		hero_row.add_child(panel)
 		_hero_cards[member.id] = panel
 
-	# Step 2: Paimon Supporters Select
+	# Step 2: Paimon Supporter Select (Strictly 1 Partner!)
 	var s2_lbl := Label.new()
-	s2_lbl.text = "2. 페이몬 서포터 편성 (최대 2명 선택 — 전투 중 공중 부유 & [★ 콜라보 찬스] 황금열쇠 난입!)"
+	s2_lbl.text = "2. 짝꿍 페이몬 서포터 1명 선택 (전투 중 공중 부유 & [★ 콜라보 찬스] 황금열쇠 룰렛 난입!)"
 	s2_lbl.add_theme_font_size_override("font_size", 16)
 	s2_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.34))
 	vbox.add_child(s2_lbl)
@@ -180,23 +180,17 @@ func _make_hero_card(member: MemberData) -> PanelContainer:
 
 func _select_main(member_id: String) -> void:
 	selected_main_id = member_id
-	selected_supporter_ids.erase(member_id)
-	for m in roster:
-		if selected_supporter_ids.size() >= 2:
-			break
-		if m.id != selected_main_id and m.id not in selected_supporter_ids:
-			selected_supporter_ids.append(m.id)
+	if selected_supporter_id == selected_main_id:
+		for m in roster:
+			if m.id != selected_main_id:
+				selected_supporter_id = m.id
+				break
 	_refresh_selection()
 
 
-func _toggle_supporter(sup_id: String) -> void:
-	if sup_id in selected_supporter_ids:
-		if selected_supporter_ids.size() > 1:
-			selected_supporter_ids.erase(sup_id)
-	else:
-		if selected_supporter_ids.size() >= 2:
-			selected_supporter_ids.pop_front()
-		selected_supporter_ids.append(sup_id)
+func _select_supporter(sup_id: String) -> void:
+	if sup_id != selected_main_id:
+		selected_supporter_id = sup_id
 	_refresh_selection()
 
 
@@ -209,7 +203,6 @@ func _refresh_selection() -> void:
 		var border := Color(1.0, 0.88, 0.32) if is_sel else Color(0.30, 0.28, 0.44)
 		panel.add_theme_stylebox_override("panel", UITheme.make_box(bg, border, 4 if is_sel else 2, 12, 14, 12))
 
-	# Rebuild supporter selector cards (remaining 3 members)
 	for child in _sup_row.get_children():
 		child.queue_free()
 
@@ -217,7 +210,7 @@ func _refresh_selection() -> void:
 		var sup: MemberData = m
 		if sup.id == selected_main_id:
 			continue
-		var picked := (sup.id in selected_supporter_ids)
+		var picked := (sup.id == selected_supporter_id)
 		var sp := PanelContainer.new()
 		sp.custom_minimum_size = Vector2(460, 114)
 		sp.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -226,7 +219,7 @@ func _refresh_selection() -> void:
 		sp.add_theme_stylebox_override("panel", UITheme.make_box(bg, border, 3 if picked else 2, 10, 12, 8))
 		sp.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				_toggle_supporter(sup.id)
+				_select_supporter(sup.id)
 		)
 
 		var hb := HBoxContainer.new()
@@ -252,7 +245,7 @@ func _refresh_selection() -> void:
 		hb.add_child(tv)
 
 		var t1 := Label.new()
-		t1.text = "%s %s — %s" % ["[편성됨 ★]" if picked else "[대기]", sup.short_name, sup.support_title]
+		t1.text = "%s %s — %s" % ["[짝꿍 편성 ★]" if picked else "[선택 가능]", sup.short_name, sup.support_title]
 		t1.add_theme_font_size_override("font_size", 15)
 		t1.add_theme_color_override("font_color", Color(1.0, 0.90, 0.42) if picked else Color(0.75, 0.78, 0.88))
 		t1.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -268,8 +261,8 @@ func _refresh_selection() -> void:
 
 		_sup_row.add_child(sp)
 
-	# Update starter deck summary
 	var main_m := ContentDB.get_member_by_id(selected_main_id)
+	var sup_m := ContentDB.get_member_by_id(selected_supporter_id)
 	var deck := ContentDB.create_starting_deck_for(selected_main_id)
 	var counts: Dictionary = {}
 	for c in deck:
@@ -277,19 +270,14 @@ func _refresh_selection() -> void:
 	var parts: Array = []
 	for k in counts.keys():
 		parts.append("%s ×%d" % [String(k), int(counts[k])])
-	var sup_names: Array = []
-	for sid in selected_supporter_ids:
-		sup_names.append(ContentDB.get_member_by_id(String(sid)).short_name)
 
 	_deck_preview_label.text = (
-		"메인: %s  |  페이몬 서포터: %s  |  구역: 1구역 네온 라이브 스테이지 (7층)\n출발 덱 (%d장): %s"
-		% [main_m.display_name, " · ".join(sup_names), deck.size(), " / ".join(parts)]
+		"메인: %s  |  짝꿍 페이몬 서포터: %s  |  1구역: 5층 네온 콘서트 타워\n출발 덱 (%d장): %s"
+		% [main_m.display_name, sup_m.display_name, deck.size(), " / ".join(parts)]
 	)
 
 
 func _on_start_pressed() -> void:
 	var main_m := ContentDB.get_member_by_id(selected_main_id)
-	var sups: Array = []
-	for sid in selected_supporter_ids:
-		sups.append(ContentDB.get_member_by_id(String(sid)))
-	run_requested.emit(main_m, sups)
+	var sup_m := ContentDB.get_member_by_id(selected_supporter_id)
+	run_requested.emit(main_m, [sup_m])
