@@ -223,7 +223,7 @@ func _sync_paimon_supporters(engine: BattleEngine, animate_moves: bool) -> void:
 
 	# Single Paimon Supporter hovering cleanly behind/above hero's left shoulder!
 	var offsets := [
-		Vector2(-124.0, -186.0),
+		Vector2(-162.0, -238.0),
 	]
 
 	for i in range(engine.supporters.size()):
@@ -239,7 +239,7 @@ func _sync_paimon_supporters(engine: BattleEngine, animate_moves: bool) -> void:
 			supporter_nodes[sup.id] = snode
 
 		var off: Vector2 = offsets[i % offsets.size()]
-		var target := Vector2(clampf(hero_foot.x + off.x, 28.0, 680.0), clampf(hero_foot.y + off.y, 44.0, 420.0))
+		var target := Vector2(clampf(hero_foot.x + off.x, 18.0, 640.0), clampf(hero_foot.y + off.y, 26.0, 390.0))
 		snode.set_anchor_target(target, animate_moves)
 
 	for sid in supporter_nodes.keys():
@@ -365,7 +365,7 @@ class _PaimonSupporterNode extends Control:
 	var _swooping: bool = false
 
 	func _init() -> void:
-		size = Vector2(96, 108)
+		size = Vector2(138, 152)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		z_index = 35
 
@@ -374,16 +374,16 @@ class _PaimonSupporterNode extends Control:
 		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_sprite.size = Vector2(78, 82)
-		_sprite.position = Vector2(9, 4)
+		_sprite.size = Vector2(118, 122)
+		_sprite.position = Vector2(10, 4)
 		_sprite.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_sprite)
 
 		_tag = Label.new()
-		_tag.position = Vector2(0, 86)
-		_tag.size = Vector2(96, 20)
+		_tag.position = Vector2(0, 128)
+		_tag.size = Vector2(138, 22)
 		_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_tag.add_theme_font_size_override("font_size", 11)
+		_tag.add_theme_font_size_override("font_size", 12)
 		_tag.add_theme_color_override("font_outline_color", Color(0.02, 0.01, 0.05))
 		_tag.add_theme_constant_override("outline_size", 4)
 		_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -424,10 +424,10 @@ class _PaimonSupporterNode extends Control:
 
 	func _draw() -> void:
 		# Soft golden fairy aura behind floating Paimon supporter!
-		var glow_pos := Vector2(48.0 + cos(phase * 0.7) * 5.0, 48.0 + sin(phase * 1.4) * 7.5)
+		var glow_pos := Vector2(69.0 + cos(phase * 0.7) * 5.0, 68.0 + sin(phase * 1.4) * 7.5)
 		var pulse := 0.5 + 0.5 * sin(phase * 2.0)
-		draw_circle(glow_pos, 34.0 + pulse * 4.0, Color(1.0, 0.86, 0.35, 0.16 + 0.06 * pulse))
-		draw_arc(glow_pos, 36.0 + pulse * 3.0, 0.0, TAU, 24, Color(1.0, 0.90, 0.45, 0.35), 1.5, true)
+		draw_circle(glow_pos, 48.0 + pulse * 5.0, Color(1.0, 0.86, 0.35, 0.16 + 0.06 * pulse))
+		draw_arc(glow_pos, 51.0 + pulse * 4.0, 0.0, TAU, 28, Color(1.0, 0.90, 0.45, 0.35), 1.8, true)
 
 
 class _FloorCanvas extends Control:

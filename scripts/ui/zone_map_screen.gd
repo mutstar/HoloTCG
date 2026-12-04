@@ -950,7 +950,7 @@ class _TowerHeroMarker extends Control:
 	var _phase: float = 0.0
 
 	func _init() -> void:
-		size = Vector2(96, 86)
+		size = Vector2(118, 102)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _ready() -> void:
@@ -958,8 +958,8 @@ class _TowerHeroMarker extends Control:
 		_sup_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_sup_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_sup_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_sup_spr.size = Vector2(40, 42)
-		_sup_spr.position = Vector2(2, 2)
+		_sup_spr.size = Vector2(54, 56)
+		_sup_spr.position = Vector2(0, 0)
 		_sup_spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_sup_spr)
 
@@ -967,8 +967,8 @@ class _TowerHeroMarker extends Control:
 		_hero_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_hero_spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_hero_spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		_hero_spr.size = Vector2(68, 74)
-		_hero_spr.position = Vector2(24, 8)
+		_hero_spr.size = Vector2(88, 94)
+		_hero_spr.position = Vector2(28, 4)
 		_hero_spr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_hero_spr)
 

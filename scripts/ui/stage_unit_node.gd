@@ -24,7 +24,7 @@ var _status_label: Label
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	size = Vector2(180, 224)
+	size = Vector2(226, 286)
 
 
 func _ready() -> void:
@@ -36,13 +36,13 @@ func _process(delta: float) -> void:
 		return
 	bob_phase += delta * 3.2
 	var bob_y := sin(bob_phase) * 2.6
-	_sprite_rect.position.y = (146.0 - _sprite_rect.size.y) + bob_y
+	_sprite_rect.position.y = (216.0 - _sprite_rect.size.y) + bob_y
 
 
 func _build_ui() -> void:
 	_shadow_node = _FloorShadow.new()
-	_shadow_node.position = Vector2(45, 134)
-	_shadow_node.size = Vector2(90, 22)
+	_shadow_node.position = Vector2(53, 200)
+	_shadow_node.size = Vector2(120, 26)
 	_shadow_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shadow_node)
 
@@ -50,14 +50,14 @@ func _build_ui() -> void:
 	_sprite_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_sprite_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_sprite_rect.size = Vector2(146, 148)
-	_sprite_rect.position = Vector2(17, -2)
+	_sprite_rect.size = Vector2(210, 206)
+	_sprite_rect.position = Vector2(8, 10)
 	_sprite_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_sprite_rect)
 
 	_intent_panel = PanelContainer.new()
 	_intent_panel.visible = false
-	_intent_panel.position = Vector2(14, -24)
+	_intent_panel.position = Vector2(37, -14)
 	_intent_panel.custom_minimum_size = Vector2(152, 22)
 	_intent_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intent_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.24, 0.06, 0.12, 0.94), Color(1.0, 0.36, 0.48, 0.95), 2, 4, 6, 2))
@@ -71,8 +71,8 @@ func _build_ui() -> void:
 	_intent_panel.add_child(_intent_label)
 
 	_hud_box = VBoxContainer.new()
-	_hud_box.position = Vector2(16, 146)
-	_hud_box.size = Vector2(148, 72)
+	_hud_box.position = Vector2(36, 214)
+	_hud_box.size = Vector2(154, 70)
 	_hud_box.add_theme_constant_override("separation", 2)
 	_hud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hud_box)
@@ -164,24 +164,31 @@ func setup_unit(p_unit: UnitState, phase_offset: float = 0.0) -> void:
 		if tex is Texture2D:
 			_sprite_rect.texture = tex
 
-	# Main hero stands proud and tall on the open 3x3 stage!
-	var sprite_h := 148.0
-	var sprite_w := 148.0
-	if unit.side == GameTypes.Side.ENEMY and unit.enemy_data != null:
+	# Main hero stands big, bold, and heroic (Darkest Dungeon / Disgaea visual stature!)
+	var sprite_h := 200.0
+	var sprite_w := 210.0
+	if unit.side == GameTypes.Side.ALLY and unit.member_data != null:
+		if unit.member_data.id == "pekora":
+			sprite_h = 220.0
+			sprite_w = 212.0
+		elif unit.member_data.id == "marine":
+			sprite_h = 210.0
+			sprite_w = 216.0
+	elif unit.side == GameTypes.Side.ENEMY and unit.enemy_data != null:
 		if unit.enemy_data.is_boss:
-			sprite_h = 166.0
-			sprite_w = 166.0
+			sprite_h = 222.0
+			sprite_w = 222.0
 		elif unit.enemy_data.id == "fanbot":
-			sprite_h = 104.0
-			sprite_w = 118.0
+			sprite_h = 142.0
+			sprite_w = 156.0
 		elif unit.enemy_data.id == "drone" or unit.enemy_data.id == "shadow":
-			sprite_h = 116.0
-			sprite_w = 140.0
+			sprite_h = 148.0
+			sprite_w = 172.0
 		else:
-			sprite_h = 136.0
-			sprite_w = 140.0
+			sprite_h = 184.0
+			sprite_w = 190.0
 	_sprite_rect.size = Vector2(sprite_w, sprite_h)
-	_sprite_rect.position = Vector2((size.x - sprite_w) * 0.5, 146.0 - sprite_h)
+	_sprite_rect.position = Vector2((size.x - sprite_w) * 0.5, 216.0 - sprite_h)
 	_intent_panel.position.y = _sprite_rect.position.y - 24.0
 
 	var fill_col := Color(0.24, 0.86, 0.42) if unit.side == GameTypes.Side.ALLY else Color(0.90, 0.22, 0.28)
@@ -193,7 +200,7 @@ func setup_unit(p_unit: UnitState, phase_offset: float = 0.0) -> void:
 
 func place_at_foot(foot_pos: Vector2, animate: bool = false) -> void:
 	base_foot_pos = foot_pos
-	var target_pos := Vector2(foot_pos.x - size.x * 0.5, foot_pos.y - 146.0)
+	var target_pos := Vector2(foot_pos.x - size.x * 0.5, foot_pos.y - 216.0)
 	if animate and position.distance_to(target_pos) > 2.0:
 		var tw := create_tween()
 		tw.tween_property(self, "position", target_pos, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

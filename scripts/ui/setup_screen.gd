@@ -119,7 +119,7 @@ func _build_ui() -> void:
 
 func _make_hero_card(member: MemberData) -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(340, 326)
+	panel.custom_minimum_size = Vector2(356, 376)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
@@ -128,12 +128,12 @@ func _make_hero_card(member: MemberData) -> PanelContainer:
 
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 5)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(vb)
 
 	var spr := TextureRect.new()
-	spr.custom_minimum_size = Vector2(140, 146)
+	spr.custom_minimum_size = Vector2(212, 214)
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -212,11 +212,11 @@ func _refresh_selection() -> void:
 			continue
 		var picked := (sup.id == selected_supporter_id)
 		var sp := PanelContainer.new()
-		sp.custom_minimum_size = Vector2(460, 114)
+		sp.custom_minimum_size = Vector2(468, 126)
 		sp.mouse_filter = Control.MOUSE_FILTER_STOP
 		var bg := Color(0.20, 0.15, 0.08, 0.96) if picked else Color(0.08, 0.07, 0.14, 0.86)
 		var border := Color(1.0, 0.82, 0.28) if picked else Color(0.30, 0.28, 0.44)
-		sp.add_theme_stylebox_override("panel", UITheme.make_box(bg, border, 3 if picked else 2, 10, 12, 8))
+		sp.add_theme_stylebox_override("panel", UITheme.make_box(bg, border, 3 if picked else 2, 10, 12, 6))
 		sp.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				_select_supporter(sup.id)
@@ -228,7 +228,7 @@ func _refresh_selection() -> void:
 		sp.add_child(hb)
 
 		var spr := TextureRect.new()
-		spr.custom_minimum_size = Vector2(78, 84)
+		spr.custom_minimum_size = Vector2(104, 110)
 		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		spr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		spr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
